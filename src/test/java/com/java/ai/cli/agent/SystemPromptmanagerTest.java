@@ -1,0 +1,72 @@
+package com.java.ai.cli.agent;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+import com.java.ai.cli.config.AgentConfig;
+import com.java.ai.cli.exception.ConfigurationException;
+import com.java.ai.cli.model.Message;
+import com.java.ai.cli.model.MessageRole;
+import com.java.ai.cli.model.ModelInfo;
+
+class SystemPromptmanagerTest {
+
+	private static final AgentConfig CONFIGURATION = new AgentConfig("prompts/system-prompt.txt");
+
+	@Test
+	void configuredSystemPromptShouldBeLoaded() {
+		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION);
+		assertFalse(manager.prompt().isBlank());
+		assertTrue(manager.prompt().contains("Java AI CLI"));
+	}
+
+	@Test
+	void systemMessageShouldContainLoadedPrompt() {
+		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION);
+		Message message = manager.systemMessage();
+		assertEquals(MessageRole.SYSTEM, message.role());
+		assertEquals(manager.prompt(), message.content());
+	}
+
+	@Test
+	void runtimeIdentityShouldBeIncludedInSystemMessage() {
+		ModelInfo modelInfo = new ModelInfo("openai", "gpt-6-luna", "https://api.openai.com/v1");
+		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION, "Java AI CLI", modelInfo);
+		Message message = manager.systemMessage();
+		assertEquals(MessageRole.SYSTEM, message.role());
+		assertTrue(message.content().contains("RUNTIME IDENTITY"));
+		assertTrue(message.content().contains("Application: Java AI CLI"));
+		assertTrue(message.content().contains("Provider: openai"));
+		assertTrue(message.content().contains("Model: gpt-6-luna"));
+		assertTrue(message.content().contains("Model creator: OpenAI"));
+		assertTrue(message.content().contains("Endpoint: https://api.openai.com/v1"));
+	}
+
+	@Test
+	void runtimeIdentityShouldFollowActualProvider() {
+		ModelInfo modelInfo = new ModelInfo("ollama-local", "qwen2.5:3b", "http://localhost:11434");
+		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION, "Java AI CLI", modelInfo);
+		String systemPrompt = manager.systemMessage().content();
+		assertTrue(systemPrompt.contains("Model: qwen2.5:3b"));
+		assertTrue(systemPrompt.contains("Model creator: Ollama"));
+		assertFalse(systemPrompt.contains("Model creator: OpenAI"));
+	}
+
+	@Test
+	void missingPromptResourceShouldFailClearly() {
+
+		ConfigurationException exception = assertThrows(ConfigurationException.class, () -> new SystemPromptManager(new AgentConfig("prompts/missing.txt")));
+		assertEquals("System prompt resource not found: prompts/missing.txt", exception.getMessage());
+	}
+
+	@Test
+	void blankApplicationNameShouldBeRejected() {
+		ModelInfo modelInfo = new ModelInfo("openai", "gpt-6-luna", "https://api.openai.com/v1");
+		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> new SystemPromptManager(CONFIGURATION, "   ", modelInfo));
+		assertEquals("applicationName must not be blank", exception.getMessage());
+	}
+}

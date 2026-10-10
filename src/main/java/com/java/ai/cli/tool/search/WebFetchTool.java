@@ -1,0 +1,113 @@
+package com.java.ai.cli.tool.search;
+
+import java.util.Map;
+import java.util.Objects;
+
+import com.java.ai.cli.config.Configuration;
+import com.java.ai.cli.json.JsonParser;
+import com.java.ai.cli.model.ToolCall;
+import com.java.ai.cli.tool.Tool;
+import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.web.WebClient;
+import com.java.ai.cli.web.WebFetchResult;
+
+public final class WebFetchTool implements Tool {
+
+	private static final String NAME = "web_fetch";
+
+	private final WebClient webClient;
+
+	public WebFetchTool() {
+		this(new WebClient(new Configuration().webFetch()));
+	}
+
+	public WebFetchTool(WebClient webClient) {
+		this.webClient = Objects.requireNonNull(webClient, "webClient must not be null");
+	}
+
+	@Override
+	public String name() {
+		return NAME;
+	}
+
+	@Override
+	public String description() {
+		return """
+				Fetch a public web page from a URL and return its readable text.
+				Only HTTP and HTTPS web pages are supported. Local, private,
+				loopback, and link-local network addresses are blocked.
+				""";
+	}
+
+	@Override
+	public String parametersJson() {
+		return """
+				{
+				  "type": "object",
+				  "properties": {
+				    "url": {
+				      "type": "string",
+				      "description": "The HTTP or HTTPS URL of the web page to fetch."
+				    }
+				  },
+				  "required": [
+				    "url"
+				  ],
+				  "additionalProperties": false
+				}
+				""";
+	}
+
+	@Override
+	public ToolResult execute(ToolCall toolCall) {
+		Objects.requireNonNull(toolCall, "toolCall must not be null");
+		try {
+			Map<String, Object> arguments = JsonParser.parseObject(toolCall.argumentsJson());
+			String url = requiredString(arguments, "url");
+			WebFetchResult result = webClient.fetch(url);
+			return ToolResult.success(toolCall.id(), name(), formatResult(result));
+		} catch (RuntimeException exception) {
+			return ToolResult.failure(toolCall.id(), name(), safeMessage(exception));
+		}
+	}
+
+	private String formatResult(WebFetchResult result) {
+		StringBuilder output = new StringBuilder();
+		output.append("URL: ").append(result.finalUrl()).append('\n');
+		output.append("HTTP status: ").append(result.statusCode()).append('\n');
+		if (!result.contentType().isBlank()) {
+
+			output.append("Content-Type: ").append(result.contentType()).append('\n');
+		}
+
+		if (!result.title().isBlank()) {
+			output.append("Title: ").append(result.title()).append('\n');
+		}
+
+		output.append('\n');
+		output.append(result.text());
+
+		return output.toString().trim();
+	}
+
+	private String requiredString(Map<String, Object> arguments, String key) {
+		Object value = arguments.get(key);
+		if (!(value instanceof String string) || string.isBlank()) {
+			throw new IllegalArgumentException("Argument '" + key + "' must be a non-blank string.");
+		}
+
+		return string.trim();
+	}
+
+	private String safeMessage(RuntimeException exception) {
+
+		String message = exception.getMessage();
+
+		if (message == null || message.isBlank()) {
+
+			return exception.getClass().getSimpleName();
+		}
+
+		return message;
+	}
+}
