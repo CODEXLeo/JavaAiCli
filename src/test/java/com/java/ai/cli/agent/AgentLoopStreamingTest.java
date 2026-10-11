@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.java.ai.cli.config.AgentConfig;
 import com.java.ai.cli.model.ChatModel;
 import com.java.ai.cli.model.Message;
+import com.java.ai.cli.model.MessageRole;
 import com.java.ai.cli.model.ModelInfo;
 import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ModelStreamHandler;
@@ -59,12 +60,17 @@ class AgentLoopStreamingTest {
 	}
 
 	@Test
-	void shouldExposeToolCallsDuringStreaming() {
+	void shouldStreamFinalAnswerWhenIterationLimitIsReached() {
 		ToolCall call = new ToolCall("call-1", "example", "{}");
 		ChatModel model = new ChatModel() {
 
 			@Override
 			public ModelResponse chat(List<Message> messages) {
+				return new ModelResponse("done");
+			}
+
+			@Override
+			public ModelResponse chat(List<Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools) {
 				return new ModelResponse("done");
 			}
 
@@ -81,27 +87,26 @@ class AgentLoopStreamingTest {
 		};
 		AgentLoop loop = new AgentLoop(model, new ToolRegistry(), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(), new PrivacyFilter(), 1);
 		List<Message> history = new ArrayList<>(List.of(Message.user("use tool")));
-		List<ToolCall> observed = new ArrayList<>();
-		try {
-			loop.runStreaming(history, new ModelStreamHandler() {
+		List<ToolCall> observedCalls = new ArrayList<>();
+		List<String> textChunks = new ArrayList<>();
+		ModelResponse response = loop.runStreaming(history, new ModelStreamHandler() {
 
-				@Override
-				public void onText(String text) {
-				}
+			@Override
+			public void onText(String text) {
+				textChunks.add(text);
+			}
 
-				@Override
-				public void onToolCall(ToolCall toolCall) {
-					observed.add(toolCall);
-				}
-			});
-		} catch (RuntimeException expected) {
-			/*
-			 * The loop intentionally reaches its one-iteration limit.
-			 */
-		}
-
-		assertEquals(List.of(call), observed);
-
+			@Override
+			public void onToolCall(ToolCall toolCall) {
+				observedCalls.add(toolCall);
+			}
+		});
+		assertEquals("done", response.content());
+		assertEquals(List.of(call), observedCalls);
+		assertEquals(List.of("done"), textChunks);
 		assertTrue(history.get(1).toolCalls().contains(call));
+		Message finalMessage = history.get(history.size() - 1);
+		assertEquals(MessageRole.ASSISTANT, finalMessage.role());
+		assertEquals("done", finalMessage.content());
 	}
 }
