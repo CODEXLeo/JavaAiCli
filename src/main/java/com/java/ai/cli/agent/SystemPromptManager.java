@@ -5,6 +5,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Objects;
 
 import com.java.ai.cli.config.AgentConfig;
@@ -14,36 +18,32 @@ import com.java.ai.cli.model.ModelInfo;
 
 public final class SystemPromptManager {
 
+	private static final ZoneId APPLICATION_ZONE = ZoneId.of("Asia/Kolkata");
+	private static final DateTimeFormatter DATE_TIME_FORMAT = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 	private final String prompt;
 	private final String identity;
+	private final Clock clock;
 
-	/**
-	 * Creates a system prompt manager without runtime model identity.
-	 *
-	 * <p>
-	 * This constructor is retained for backward compatibility and for tests that
-	 * only need the configured static system prompt.
-	 * </p>
-	 */
 	public SystemPromptManager(AgentConfig configuration) {
+		this(configuration, Clock.system(APPLICATION_ZONE));
+	}
 
+	public SystemPromptManager(AgentConfig configuration, Clock clock) {
 		Objects.requireNonNull(configuration, "configuration must not be null");
+		this.clock = Objects.requireNonNull(clock, "clock must not be null");
 		this.prompt = loadPrompt(configuration.systemPromptResource());
 		this.identity = "";
 	}
 
-	/**
-	 * Creates a system prompt manager with runtime application and model identity.
-	 *
-	 * <p>
-	 * The static prompt remains configuration-driven while the runtime identity is
-	 * supplied by the actual ChatModel selected by ModelRouter.
-	 * </p>
-	 */
 	public SystemPromptManager(AgentConfig configuration, String applicationName, ModelInfo modelInfo) {
+		this(configuration, applicationName, modelInfo, Clock.system(APPLICATION_ZONE));
+	}
+
+	public SystemPromptManager(AgentConfig configuration, String applicationName, ModelInfo modelInfo, Clock clock) {
 		Objects.requireNonNull(configuration, "configuration must not be null");
 		Objects.requireNonNull(applicationName, "applicationName must not be null");
 		Objects.requireNonNull(modelInfo, "modelInfo must not be null");
+		this.clock = Objects.requireNonNull(clock, "clock must not be null");
 		String normalizedApplicationName = applicationName.trim();
 		if (normalizedApplicationName.isBlank()) {
 			throw new IllegalArgumentException("applicationName must not be blank");
@@ -52,27 +52,36 @@ public final class SystemPromptManager {
 		this.identity = buildIdentity(normalizedApplicationName, modelInfo);
 	}
 
-	/**
-	 * Returns the static configured system prompt.
-	 *
-	 * <p>
-	 * This intentionally does not include runtime identity so callers that inspect
-	 * the configured prompt continue to receive exactly the resource contents.
-	 * </p>
-	 */
 	public String prompt() {
-
 		return prompt;
 	}
 
 	/**
-	 * Returns the complete system message sent to the model.
+	 * The system message is rebuilt on every call so the date/time does not become
+	 * stale in a long-running CLI session.
 	 */
 	public Message systemMessage() {
-		if (identity.isEmpty()) {
-			return Message.system(prompt);
+		StringBuilder content = new StringBuilder(prompt);
+		content.append(System.lineSeparator()).append(System.lineSeparator()).append(buildCurrentDateTime());
+		if (!identity.isEmpty()) {
+			content.append(System.lineSeparator()).append(System.lineSeparator()).append(identity);
 		}
-		return Message.system(prompt + System.lineSeparator() + System.lineSeparator() + identity);
+		return Message.system(content.toString());
+	}
+
+	private String buildCurrentDateTime() {
+		ZonedDateTime now = ZonedDateTime.now(clock).withZoneSameInstant(APPLICATION_ZONE);
+		return """
+				CURRENT DATE AND TIME
+
+				- Current date and time: %s
+				- Time zone: %s
+				- Use this date when interpreting "today", "yesterday",
+				  "tomorrow", "this year", and similar relative expressions.
+				- Do not replace this date with a date remembered from training.
+				- For current or time-sensitive facts, use web tools to verify
+				  the answer whenever appropriate.
+				""".formatted(DATE_TIME_FORMAT.format(now), APPLICATION_ZONE.getId()).trim();
 	}
 
 	private String buildIdentity(String applicationName, ModelInfo modelInfo) {
@@ -89,28 +98,30 @@ public final class SystemPromptManager {
 			throw new IllegalArgumentException("modelInfo.endpoint must not be blank");
 		}
 		String creator = resolveCreator(provider);
+
 		return """
 				RUNTIME IDENTITY
 
-				You are operating as part of the %s application.
+                You are operating as part of the %s application.
 
-				Your runtime identity is:
-				- Application: %s
-				- Provider: %s
-				- Model: %s
-				- Model creator: %s
-				- Endpoint: %s
+                Your runtime identity is:
+                - Application: %s
+                - Provider: %s
+                - Model: %s
+                - Model creator: %s
+                - Endpoint: %s
 
-				IDENTITY RULES
+                IDENTITY RULES
 
-				- When the user asks who you are, identify yourself using the runtime identity above.
-				- When the user asks for your model name, give the model name shown above.
-				- When the user asks who created or provides the model, give the model creator shown above.
-				- Do not claim to be a different model.
-				- Do not invent a model name, provider, creator, or endpoint.
-				- If the user asks about capabilities, distinguish your general AI capabilities from capabilities provided by the Java AI CLI.
-				- The runtime identity above is authoritative for this application session.
-				""".formatted(applicationName, applicationName, provider, model, creator, endpoint).trim();
+                - When the user asks who you are, identify yourself using
+                  the runtime identity above.
+                - When the user asks for your model name, give the model name.
+                - When asked who created the model, give the model creator.
+                - Do not claim to be a different model.
+                - Do not invent a model name, provider, creator, or endpoint.
+                - Distinguish the AI model from the Java AI CLI application.
+                - The runtime identity above is authoritative for this session.
+                """.formatted(applicationName, applicationName, provider, model, creator, endpoint).trim();
 	}
 
 	private String resolveCreator(String provider) {
@@ -123,10 +134,13 @@ public final class SystemPromptManager {
 
 	private String loadPrompt(String resource) {
 		try (InputStream inputStream = SystemPromptManager.class.getClassLoader().getResourceAsStream(resource)) {
+
 			if (inputStream == null) {
 				throw new ConfigurationException("System prompt resource not found: " + resource);
 			}
+
 			String content = readContent(inputStream);
+
 			if (content.isBlank()) {
 				throw new ConfigurationException("System prompt resource is empty: " + resource);
 			}
@@ -140,9 +154,12 @@ public final class SystemPromptManager {
 
 	private String readContent(InputStream inputStream) throws IOException {
 		StringBuilder content = new StringBuilder();
+
 		try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+
 			char[] buffer = new char[4096];
 			int charactersRead;
+
 			while ((charactersRead = reader.read(buffer)) != -1) {
 				content.append(buffer, 0, charactersRead);
 			}
