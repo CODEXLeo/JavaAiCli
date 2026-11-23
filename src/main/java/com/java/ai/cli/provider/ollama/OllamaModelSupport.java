@@ -28,6 +28,7 @@ import com.java.ai.cli.tool.ToolDefinition;
 
 final class OllamaModelSupport {
 
+	private static final System.Logger LOGGER = System.getLogger(OllamaModelSupport.class.getName());
 	private final HttpClient httpClient;
 
 	private final String baseUrl;
@@ -108,7 +109,6 @@ final class OllamaModelSupport {
 				}
 
 				Map<String, Object> chunk;
-
 				try {
 					chunk = JsonParser.parseObject(line);
 				} catch (RuntimeException exception) {
@@ -147,6 +147,7 @@ final class OllamaModelSupport {
 		if (toolCalls.isEmpty() && !tools.isEmpty()) {
 			ToolCall textToolCall = OllamaTextToolCallParser.parse(finalContent, tools);
 			if (textToolCall != null) {
+				LOGGER.log(System.Logger.Level.INFO, "[ollama] Parsed text-form tool call in streaming response: " + textToolCall.name());
 				toolCalls.add(textToolCall);
 				finalContent = "";
 			}
@@ -164,303 +165,146 @@ final class OllamaModelSupport {
 		return result;
 	}
 
-	private void accumulateStreamingToolCalls(
-			Object value,
-			Map<Integer, StreamingToolCallAccumulator>
-					pendingToolCalls) {
-
+	private void accumulateStreamingToolCalls(Object value, Map<Integer, StreamingToolCallAccumulator> pendingToolCalls) {
 		if (value == null) {
 			return;
 		}
 
 		if (!(value instanceof List<?> list)) {
-
-			throw new ModelException(
-					"Ollama returned an invalid "
-							+ "streaming tool_calls value.");
+			throw new ModelException("Ollama returned an invalid " + "streaming tool_calls value.");
 		}
 
-		for (
-				int index = 0;
-				index < list.size();
-				index++) {
-
-			Object item =
-					list.get(index);
-
+		for (int index = 0; index < list.size(); index++) {
+			Object item = list.get(index);
 			if (!(item instanceof Map<?, ?> rawItem)) {
-
-				throw new ModelException(
-						"Ollama returned an invalid "
-								+ "streaming tool call.");
+				throw new ModelException("Ollama returned an invalid " + "streaming tool call.");
 			}
 
 			@SuppressWarnings("unchecked")
-			Map<String, Object> toolCall =
-					(Map<String, Object>) rawItem;
-
-			StreamingToolCallAccumulator pending =
-					pendingToolCalls.computeIfAbsent(
-							index,
-							ignored ->
-									new StreamingToolCallAccumulator(
-											generateToolCallId()));
-
-			String id =
-					getString(
-							toolCall,
-							"id",
-							"");
+			Map<String, Object> toolCall = (Map<String, Object>) rawItem;
+			StreamingToolCallAccumulator pending = pendingToolCalls.computeIfAbsent(index, ignored -> new StreamingToolCallAccumulator(generateToolCallId()));
+			String id = getString(toolCall, "id", "");
 
 			if (!id.isBlank()) {
-
-				pending.setId(
-						id);
+				pending.setId(id);
 			}
 
-			Object functionValue =
-					toolCall.get(
-							"function");
+			Object functionValue = toolCall.get("function");
 
-			if (!(functionValue instanceof Map<?, ?>
-					rawFunction)) {
-
-				throw new ModelException(
-						"Ollama streaming tool call "
-								+ "is missing function data.");
+			if (!(functionValue instanceof Map<?, ?> rawFunction)) {
+				throw new ModelException("Ollama streaming tool call " + "is missing function data.");
 			}
 
 			@SuppressWarnings("unchecked")
-			Map<String, Object> function =
-					(Map<String, Object>) rawFunction;
-
-			String name =
-					getString(
-							function,
-							"name",
-							"");
+			Map<String, Object> function = (Map<String, Object>) rawFunction;
+			String name = getString(function, "name", "");
 
 			if (!name.isBlank()) {
-
-				pending.setName(
-						name);
+				pending.setName(name);
 			}
 
-			Object arguments =
-					function.get(
-							"arguments");
+			Object arguments = function.get("arguments");
 
-			if (arguments instanceof Map<?, ?>
-					|| arguments instanceof List<?>) {
+			if (arguments instanceof Map<?, ?> || arguments instanceof List<?>) {
+				pending.setStructuredArguments(JsonWriter.write(arguments));
 
-				pending.setStructuredArguments(
-						JsonWriter.write(
-								arguments));
-
-			} else if (
-					arguments instanceof String string
-							&& !string.isEmpty()) {
-						/*
-						 * Important: do not trim this fragment.
-						 *
-						 * The fragment may contain whitespace that belongs inside a JSON string.
-						 */
-				pending.appendArguments(
-						string);
-
+			} else if (arguments instanceof String string && !string.isEmpty()) {
+				/*
+				 * Important: do not trim this fragment.
+				 *
+				 * The fragment may contain whitespace that belongs inside a JSON string.
+				 */
+				pending.appendArguments(string);
 			} else if (arguments != null) {
 
-				throw new ModelException(
-						"Ollama streaming tool call "
-								+ "contains unsupported "
-								+ "arguments data.");
+				throw new ModelException("Ollama streaming tool call " + "contains unsupported " + "arguments data.");
 			}
 		}
 	}
 
-	private String buildRequestBody(
-			List<Message> messages,
-			List<ToolDefinition> tools,
-			boolean streaming) {
-
-		StringBuilder json =
-				new StringBuilder();
-
+	private String buildRequestBody(List<Message> messages, List<ToolDefinition> tools, boolean streaming) {
+		StringBuilder json = new StringBuilder();
 		json.append('{');
 		json.append("\"model\":");
-		appendJsonString(
-				json,
-				model);
+		appendJsonString(json, model);
 
-		json.append(
-				",\"messages\":[");
-		appendMessages(
-				json,
-				messages);
+		json.append(",\"messages\":[");
+		appendMessages(json, messages);
 
 		json.append(']');
 
 		if (!tools.isEmpty()) {
-
-			json.append(
-					",\"tools\":[");
-			appendTools(
-					json,
-					tools);
-
+			json.append(",\"tools\":[");
+			appendTools(json, tools);
 			json.append(']');
 		}
 
-		json.append(
-				",\"stream\":");
-		json.append(
-				streaming);
-
+		json.append(",\"stream\":");
+		json.append(streaming);
 		json.append('}');
-
 		return json.toString();
 	}
 
-	private void appendMessages(
-			StringBuilder json,
-			List<Message> messages) {
-
-		for (
-				int index = 0;
-				index < messages.size();
-				index++) {
-
+	private void appendMessages(StringBuilder json, List<Message> messages) {
+		for (int index = 0; index < messages.size(); index++) {
 			if (index > 0) {
 				json.append(',');
 			}
-
-			Message message =
-					messages.get(index);
-
+			Message message = messages.get(index);
 			json.append('{');
-
-			json.append(
-					"\"role\":");
-			appendJsonString(
-					json,
-					roleValue(
-							message.role()));
-
-			json.append(
-					",\"content\":");
-			appendJsonString(
-					json,
-					message.content());
-
-			if (message.role()
-						== MessageRole.ASSISTANT
-					&& !message.toolCalls()
-							.isEmpty()) {
-
-				json.append(
-						",\"tool_calls\":[");
-				appendToolCalls(
-						json,
-						message.toolCalls());
-
+			json.append("\"role\":");
+			appendJsonString(json, roleValue(message.role()));
+			json.append(",\"content\":");
+			appendJsonString(json, message.content());
+			if (message.role() == MessageRole.ASSISTANT && !message.toolCalls().isEmpty()) {
+				json.append(",\"tool_calls\":[");
+				appendToolCalls(json, message.toolCalls());
 				json.append(']');
 			}
-
 			json.append('}');
 		}
 	}
 
-	private void appendToolCalls(
-			StringBuilder json,
-			List<ToolCall> toolCalls) {
-
-		for (
-				int index = 0;
-				index < toolCalls.size();
-				index++) {
-
+	private void appendToolCalls(StringBuilder json, List<ToolCall> toolCalls) {
+		for (int index = 0; index < toolCalls.size(); index++) {
 			if (index > 0) {
 				json.append(',');
 			}
-
-			ToolCall toolCall =
-					toolCalls.get(
-							index);
-
+			ToolCall toolCall = toolCalls.get(index);
 			json.append('{');
-
-			json.append(
-					"\"type\":\"function\"");
-			json.append(
-					",\"function\":{");
-			json.append(
-					"\"name\":");
-			appendJsonString(
-					json,
-					toolCall.name());
-
-			json.append(
-					",\"arguments\":");
-			appendJsonObject(
-					json,
-					toolCall.argumentsJson());
-
+			json.append("\"type\":\"function\"");
+			json.append(",\"function\":{");
+			json.append("\"name\":");
+			appendJsonString(json, toolCall.name());
+			json.append(",\"arguments\":");
+			appendJsonObject(json, toolCall.argumentsJson());
 			json.append('}');
-
 			json.append('}');
 		}
 	}
 
-	private void appendTools(
-			StringBuilder json,
-			List<ToolDefinition> tools) {
-
-		for (
-				int index = 0;
-				index < tools.size();
-				index++) {
-
+	private void appendTools(StringBuilder json, List<ToolDefinition> tools) {
+		for (int index = 0; index < tools.size(); index++) {
 			if (index > 0) {
 				json.append(',');
 			}
-
-			ToolDefinition tool =
-					tools.get(
-							index);
-
+			ToolDefinition tool = tools.get(index);
 			json.append('{');
-
-			json.append(
-					"\"type\":\"function\"");
-			json.append(
-					",\"function\":{");
-			json.append(
-					"\"name\":");
-			appendJsonString(
-					json,
-					tool.name());
-
-			json.append(
-					",\"description\":");
-			appendJsonString(
-					json,
-					tool.description());
-
-			json.append(
-					",\"parameters\":");
-			appendJsonObject(
-					json,
-					tool.parametersJson());
-
+			json.append("\"type\":\"function\"");
+			json.append(",\"function\":{");
+			json.append("\"name\":");
+			appendJsonString(json, tool.name());
+			json.append(",\"description\":");
+			appendJsonString(json, tool.description());
+			json.append(",\"parameters\":");
+			appendJsonObject(json, tool.parametersJson());
 			json.append('}');
-
 			json.append('}');
 		}
 	}
 
 	private String roleValue(MessageRole role) {
 		return switch (role) {
-
 		case SYSTEM -> "system";
 		case USER -> "user";
 		case ASSISTANT -> "assistant";
@@ -486,7 +330,6 @@ final class OllamaModelSupport {
 			case '\r' -> target.append("\\r");
 			case '\t' -> target.append("\\t");
 			default -> {
-
 				if (current < 0x20) {
 					target.append(String.format("\\u%04x", (int) current));
 				} else {
@@ -495,7 +338,6 @@ final class OllamaModelSupport {
 			}
 			}
 		}
-
 		target.append('"');
 	}
 
@@ -520,6 +362,7 @@ final class OllamaModelSupport {
 		if (toolCalls.isEmpty() && !tools.isEmpty()) {
 			ToolCall textToolCall = OllamaTextToolCallParser.parse(content, tools);
 			if (textToolCall != null) {
+				LOGGER.log(System.Logger.Level.INFO, "[ollama] Parsed text-form tool call in non-streaming response: " + textToolCall.name());
 				toolCalls = List.of(textToolCall);
 				content = "";
 			}
@@ -564,7 +407,6 @@ final class OllamaModelSupport {
 		if (arguments instanceof Map<?, ?> || arguments instanceof List<?>) {
 			return JsonWriter.write(arguments);
 		}
-
 		if (arguments instanceof String string) {
 			JsonParser.parseObject(string);
 			return string;
@@ -577,7 +419,6 @@ final class OllamaModelSupport {
 		if (!(value instanceof String string) || string.isBlank()) {
 			throw new ModelException("Ollama response is missing: " + key);
 		}
-
 		return string;
 	}
 
@@ -586,7 +427,6 @@ final class OllamaModelSupport {
 		if (value instanceof String string) {
 			return string;
 		}
-
 		return defaultValue;
 	}
 
@@ -601,7 +441,6 @@ final class OllamaModelSupport {
 		while (result.endsWith("/")) {
 			result = result.substring(0, result.length() - 1);
 		}
-
 		return result;
 	}
 
@@ -610,10 +449,8 @@ final class OllamaModelSupport {
 	}
 
 	private static final class JsonWriter {
-
 		private JsonWriter() {
 		}
-
 		private static String write(Object value) {
 			StringBuilder json = new StringBuilder();
 			append(json, value);
@@ -625,7 +462,6 @@ final class OllamaModelSupport {
 				json.append("null");
 				return;
 			}
-
 			if (value instanceof String string) {
 				appendString(json, string);
 				return;
@@ -636,9 +472,7 @@ final class OllamaModelSupport {
 			}
 
 			if (value instanceof Map<?, ?> map) {
-
 				json.append('{');
-
 				boolean first = true;
 				for (Map.Entry<?, ?> entry : map.entrySet()) {
 					if (!first) {
@@ -650,14 +484,11 @@ final class OllamaModelSupport {
 					json.append(':');
 					append(json, entry.getValue());
 				}
-
 				json.append('}');
-
 				return;
 			}
 
 			if (value instanceof List<?> list) {
-
 				json.append('[');
 				for (int index = 0; index < list.size(); index++) {
 					if (index > 0) {
@@ -665,9 +496,7 @@ final class OllamaModelSupport {
 					}
 					append(json, list.get(index));
 				}
-
 				json.append(']');
-
 				return;
 			}
 			throw new ModelException("Cannot serialize JSON value: " + value.getClass().getName());
@@ -688,7 +517,6 @@ final class OllamaModelSupport {
 				default -> json.append(current);
 				}
 			}
-
 			json.append('"');
 		}
 	}

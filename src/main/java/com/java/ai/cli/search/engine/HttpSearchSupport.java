@@ -4,10 +4,12 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Objects;
 
 import com.java.ai.cli.config.SearchConfig;
 import com.java.ai.cli.exception.SearchException;
@@ -18,38 +20,78 @@ final class HttpSearchSupport {
 	private final SearchConfig configuration;
 
 	HttpSearchSupport(SearchConfig configuration) {
-		this.configuration = configuration;
-		this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(configuration.timeoutSeconds())).followRedirects(HttpClient.Redirect.NORMAL).build();
+		this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
+		int timeoutSeconds = Math.max(1, configuration.timeoutSeconds());
+		this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(timeoutSeconds)).followRedirects(HttpClient.Redirect.NORMAL).build();
 	}
 
 	String get(String url) {
-		HttpRequest request = HttpRequest.newBuilder().uri(URI.create(url)).timeout(Duration.ofSeconds(configuration.timeoutSeconds())).header("User-Agent", configuration.userAgent())
-				.header("Accept", "text/html,application/json").GET().build();
+		HttpSearchResponse response = getResponse(url);
+		if (response.statusCode() < 200 || response.statusCode() >= 300) {
+			throw new SearchException("Search endpoint returned HTTP " + response.statusCode() + "; contentType=" + response.contentType() + "; responseLength=" + response.body().length() + "; finalUrl="
+					+ response.finalUrl() + "; preview=" + diagnosticPreview(response.body()));
+		}
+		return response.body();
+	}
+
+	HttpSearchResponse getResponse(String url) {
+		if (url == null || url.isBlank()) {
+			throw new SearchException("Search endpoint URL must not be blank.");
+		}
+		final URI uri;
 		try {
-			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-			if (response.statusCode() < 200 || response.statusCode() >= 300) {
-				throw new SearchException("Search endpoint returned HTTP " + response.statusCode());
-			}
-
-			return response.body();
-
+			uri = URI.create(url);
+		} catch (IllegalArgumentException exception) {
+			throw new SearchException("Invalid search endpoint URL: " + safeUrl(url), exception);
+		}
+		String scheme = uri.getScheme();
+		if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
+			throw new SearchException("Search endpoint must use HTTP or HTTPS: " + safeUrl(url));
+		}
+		HttpRequest request = HttpRequest.newBuilder().uri(uri).timeout(Duration.ofSeconds(Math.max(1, configuration.timeoutSeconds()))).header("User-Agent", configuration.userAgent())
+				.header("Accept", "text/html,application/json").header("Accept-Language", "en-US,en;q=0.9").header("Cache-Control", "no-cache").GET().build();
+		try {
+			HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			String body = Objects.requireNonNullElse(response.body(), "");
+			return new HttpSearchResponse(response.statusCode(), body, response.headers(), response.uri().toString());
 		} catch (IOException exception) {
-			throw new SearchException("Failed to communicate with search endpoint.", exception);
+			throw new SearchException("Network error while requesting search endpoint " + safeUrl(url) + ": " + exception.getClass().getSimpleName() + ": " + Objects.toString(exception.getMessage(), ""),
+					exception);
 		} catch (InterruptedException exception) {
-
 			Thread.currentThread().interrupt();
-			throw new SearchException("Search request was interrupted.", exception);
+			throw new SearchException("Search request was interrupted for endpoint " + safeUrl(url), exception);
+		}
+	}
+
+	record HttpSearchResponse(int statusCode, String body, HttpHeaders headers, String finalUrl) {
+
+		HttpSearchResponse {
+			body = Objects.requireNonNullElse(body, "");
+			finalUrl = Objects.requireNonNullElse(finalUrl, "");
+			headers = Objects.requireNonNull(headers, "headers must not be null");
+		}
+
+		String contentType() {
+			return headers.firstValue("Content-Type").orElse("unknown");
+		}
+
+		boolean isSuccessful() {
+			return statusCode >= 200 && statusCode < 300;
 		}
 	}
 
 	static String queryUrl(String baseUrl, String parameter, String value) {
-		String encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
+		validateBaseUrl(baseUrl);
+		validateParameter(parameter);
+		String encoded = URLEncoder.encode(Objects.requireNonNullElse(value, ""), StandardCharsets.UTF_8);
 		String separator = baseUrl.contains("?") ? "&" : "?";
 		return baseUrl + separator + parameter + "=" + encoded;
 	}
 
 	static String appendParameter(String url, String parameter, String value) {
-		String encoded = URLEncoder.encode(value, StandardCharsets.UTF_8);
+		validateBaseUrl(url);
+		validateParameter(parameter);
+		String encoded = URLEncoder.encode(Objects.requireNonNullElse(value, ""), StandardCharsets.UTF_8);
 		String separator = url.contains("?") ? "&" : "?";
 		return url + separator + parameter + "=" + encoded;
 	}
@@ -58,15 +100,57 @@ final class HttpSearchSupport {
 		if (html == null || html.isBlank()) {
 			return "";
 		}
-		String text = html.replaceAll("(?is)<script[^>]*>.*?</script>", " ");
-		text = text.replaceAll("(?is)<style[^>]*>.*?</style>", " ");
-		text = text.replaceAll("(?is)<[^>]+>", " ");
+		String text = html.replaceAll("(?is)<script\\b[^>]*>.*?</script>", " ").replaceAll("(?is)<style\\b[^>]*>.*?</style>", " ").replaceAll("(?is)<!--.*?-->", " ").replaceAll("(?is)<[^>]+>", " ");
 		text = decodeHtmlEntities(text);
 		return text.replaceAll("\\s+", " ").trim();
 	}
 
 	static String decodeHtmlEntities(String value) {
+		if (value == null || value.isEmpty()) {
+			return "";
+		}
+		return value.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&nbsp;", " ").replace("&#x27;", "'")
+				.replace("&#34;", "\"");
+	}
 
-		return value.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&nbsp;", " ");
+	private static String diagnosticPreview(String body) {
+		String preview = stripHtml(body);
+		if (preview.length() > 220) {
+			preview = preview.substring(0, 220) + "…";
+		}
+		return preview.replaceAll("[\\r\\n\\t]", " ");
+	}
+
+	private static void validateBaseUrl(String url) {
+		if (url == null || url.isBlank()) {
+			throw new SearchException("Search endpoint URL must not be blank.");
+		}
+	}
+
+	private static void validateParameter(String parameter) {
+		if (parameter == null || !parameter.matches("[A-Za-z][A-Za-z0-9_-]*")) {
+			throw new SearchException("Invalid URL query parameter name: " + parameter);
+		}
+	}
+
+	private static String safeUrl(String url) {
+		if (url == null) {
+			return "<null>";
+		}
+
+		/*
+		 * Avoid logging query strings because they may contain user searches or other
+		 * sensitive information.
+		 */
+		try {
+			URI uri = URI.create(url);
+			if (uri.getHost() == null) {
+				return "<invalid-url>";
+			}
+			String scheme = Objects.requireNonNullElse(uri.getScheme(), "https");
+			return scheme + "://" + uri.getHost() + Objects.requireNonNullElse(uri.getPath(), "");
+		} catch (IllegalArgumentException exception) {
+			return "<invalid-url>";
+		}
 	}
 }

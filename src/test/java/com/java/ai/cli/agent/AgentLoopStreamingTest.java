@@ -45,7 +45,7 @@ class AgentLoopStreamingTest {
 			}
 		};
 		AgentLoop loop = new AgentLoop(model, new ToolRegistry(), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(), new PrivacyFilter());
-		List<Message> history = new ArrayList<>(List.of(Message.user("hi")));
+		List<Message> history = new ArrayList<>(List.of(Message.user("Explain recursion briefly")));
 		List<String> chunks = new ArrayList<>();
 		ModelResponse response = loop.runStreaming(history, new ModelStreamHandler() {
 

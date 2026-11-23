@@ -57,6 +57,14 @@ public final class SystemPromptManager {
 	}
 
 	/**
+	 * Returns the trusted runtime identity configured for this session, or an empty
+	 * string when the manager was created without application/model metadata.
+	 */
+	public String runtimeIdentity() {
+		return identity;
+	}
+
+	/**
 	 * The system message is rebuilt on every call so the date/time does not become
 	 * stale in a long-running CLI session.
 	 */
@@ -98,55 +106,49 @@ public final class SystemPromptManager {
 			throw new IllegalArgumentException("modelInfo.endpoint must not be blank");
 		}
 		String creator = resolveCreator(provider);
-
 		return """
 				RUNTIME IDENTITY
 
-                You are operating as part of the %s application.
+				            You are operating as part of the %s application.
 
-                Your runtime identity is:
-                - Application: %s
-                - Provider: %s
-                - Model: %s
-                - Model creator: %s
-                - Endpoint: %s
+				            Your runtime identity is:
+				            - Application: %s
+				            - Provider: %s
+				            - Model: %s
+				            - Model creator: %s
+				            - Endpoint: %s
 
-                IDENTITY RULES
+				            IDENTITY RULES
 
-                - When the user asks who you are, identify yourself using
-                  the runtime identity above.
-                - When the user asks for your model name, give the model name.
-                - When asked who created the model, give the model creator.
-                - Do not claim to be a different model.
-                - Do not invent a model name, provider, creator, or endpoint.
-                - Distinguish the AI model from the Java AI CLI application.
-                - The runtime identity above is authoritative for this session.
-                """.formatted(applicationName, applicationName, provider, model, creator, endpoint).trim();
+				            - When the user asks who you are, identify yourself using
+				              the runtime identity above.
+				            - When the user asks for your model name, give the model name.
+				            - When asked who created the model, give the model creator.
+				            - Do not claim to be a different model.
+				            - Do not invent a model name, provider, creator, or endpoint.
+				            - Distinguish the AI model from the Java AI CLI application.
+				            - The runtime identity above is authoritative for this session.
+				            """.formatted(applicationName, applicationName, provider, model, creator, endpoint).trim();
 	}
 
 	private String resolveCreator(String provider) {
 		return switch (provider.toLowerCase()) {
 		case "openai" -> "OpenAI";
-		case "ollama-local", "ollama-cloud" -> "Ollama";
-		default -> provider;
+		case "ollama-local", "ollama-cloud" -> "Not specified by provider metadata; Ollama is the runtime/provider, not necessarily the model creator";
+		default -> "Not specified by provider metadata";
 		};
 	}
 
 	private String loadPrompt(String resource) {
 		try (InputStream inputStream = SystemPromptManager.class.getClassLoader().getResourceAsStream(resource)) {
-
 			if (inputStream == null) {
 				throw new ConfigurationException("System prompt resource not found: " + resource);
 			}
-
 			String content = readContent(inputStream);
-
 			if (content.isBlank()) {
 				throw new ConfigurationException("System prompt resource is empty: " + resource);
 			}
-
 			return content.trim();
-
 		} catch (IOException exception) {
 			throw new ConfigurationException("Failed to load system prompt resource: " + resource, exception);
 		}
@@ -154,17 +156,13 @@ public final class SystemPromptManager {
 
 	private String readContent(InputStream inputStream) throws IOException {
 		StringBuilder content = new StringBuilder();
-
 		try (Reader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
-
 			char[] buffer = new char[4096];
 			int charactersRead;
-
 			while ((charactersRead = reader.read(buffer)) != -1) {
 				content.append(buffer, 0, charactersRead);
 			}
 		}
-
 		return content.toString();
 	}
 }

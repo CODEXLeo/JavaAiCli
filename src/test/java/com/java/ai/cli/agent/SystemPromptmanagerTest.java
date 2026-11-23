@@ -60,7 +60,7 @@ class SystemPromptmanagerTest {
 		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION, "Java AI CLI", modelInfo, FIXED_CLOCK);
 		String systemPrompt = manager.systemMessage().content();
 		assertTrue(systemPrompt.contains("Model: qwen2.5:3b"));
-		assertTrue(systemPrompt.contains("Model creator: Ollama"));
+		assertTrue(systemPrompt.contains("Model creator: Not specified by provider metadata; Ollama is the runtime/provider, not necessarily the model creator"));
 		assertFalse(systemPrompt.contains("Model creator: OpenAI"));
 	}
 
@@ -68,10 +68,8 @@ class SystemPromptmanagerTest {
 	void currentDateTimeShouldBeRecomputedForEachSystemMessage() {
 		Clock fixedClock = Clock.fixed(Instant.parse("2026-10-11T12:00:00Z"), ZoneId.of("Asia/Kolkata"));
 		SystemPromptManager manager = new SystemPromptManager(CONFIGURATION, fixedClock);
-
 		String first = manager.systemMessage().content();
 		String second = manager.systemMessage().content();
-
 		assertTrue(first.contains("2026-10-11T17:30:00+05:30"));
 		assertTrue(second.contains("2026-10-11T17:30:00+05:30"));
 	}
@@ -79,16 +77,13 @@ class SystemPromptmanagerTest {
 	@Test
 	void missingPromptResourceShouldFailClearly() {
 		ConfigurationException exception = assertThrows(ConfigurationException.class, () -> new SystemPromptManager(new AgentConfig("prompts/missing.txt")));
-
 		assertEquals("System prompt resource not found: prompts/missing.txt", exception.getMessage());
 	}
 
 	@Test
 	void blankApplicationNameShouldBeRejected() {
 		ModelInfo modelInfo = new ModelInfo("openai", "gpt-6-luna", "https://api.openai.com/v1");
-
 		IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> new SystemPromptManager(CONFIGURATION, "   ", modelInfo, FIXED_CLOCK));
-
 		assertEquals("applicationName must not be blank", exception.getMessage());
 	}
 }

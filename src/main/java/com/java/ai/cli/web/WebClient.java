@@ -1,6 +1,9 @@
 package com.java.ai.cli.web;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -8,15 +11,17 @@ import java.net.http.HttpResponse;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.InflaterInputStream;
 
 import com.java.ai.cli.config.WebFetchConfig;
 
 public final class WebClient implements WebPageFetcher {
 
 	private final WebFetchConfig configuration;
-
 	private final HttpClient httpClient;
 
 	public WebClient(WebFetchConfig configuration) {
@@ -40,26 +45,28 @@ public final class WebClient implements WebPageFetcher {
 			UrlPolicy.validate(currentUri.toString());
 			UrlPolicy.validateResolvedAddresses(currentUri);
 			HttpRequest request = HttpRequest.newBuilder().uri(currentUri).timeout(Duration.ofSeconds(configuration.timeoutSeconds())).header("User-Agent", configuration.userAgent())
-					.header("Accept", "text/html," + "application/xhtml+xml").GET().build();
-			final HttpResponse<byte[]> response;
-
+					.header("Accept", "text/html,application/xhtml+xml," + "application/xml,text/xml," + "text/plain;q=0.9," + "application/json;q=0.8")
+					// Advertise only encodings this class explicitly decodes.
+					.header("Accept-Encoding", "gzip, deflate").GET().build();
+			final HttpResponse<InputStream> response;
 			try {
-				response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+				// Do not buffer an untrusted response into a byte[] before enforcing
+				// maxResponseBytes. The body is consumed through a bounded reader below.
+				response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
 			} catch (IOException exception) {
 				throw new IllegalStateException("Failed to fetch URL: " + currentUri, exception);
 			} catch (InterruptedException exception) {
-
 				Thread.currentThread().interrupt();
 				throw new IllegalStateException("Web fetch was interrupted.", exception);
 			}
 			int statusCode = response.statusCode();
 			if (isRedirect(statusCode)) {
+				closeQuietly(response.body());
 				if (redirectCount >= configuration.maxRedirects()) {
-					throw new IllegalStateException("Maximum redirect limit " + "exceeded: " + configuration.maxRedirects());
+					throw new IllegalStateException("Maximum redirect limit exceeded: " + configuration.maxRedirects());
 				}
-				String location = response.headers().firstValue("Location").orElseThrow(() -> new IllegalStateException("Redirect response " + "did not contain " + "a Location header."));
-				URI redirectUri;
-
+				String location = response.headers().firstValue("Location").orElseThrow(() -> new IllegalStateException("Redirect response did not contain a Location header."));
+				final URI redirectUri;
 				try {
 					redirectUri = currentUri.resolve(location);
 				} catch (IllegalArgumentException exception) {
@@ -71,20 +78,137 @@ public final class WebClient implements WebPageFetcher {
 				continue;
 			}
 			if (statusCode < 200 || statusCode >= 300) {
+				closeQuietly(response.body());
 				throw new IllegalStateException("Web server returned HTTP " + statusCode + " for " + currentUri);
 			}
 			String contentType = response.headers().firstValue("Content-Type").orElse("");
-			validateContentType(contentType);
-			byte[] body = response.body();
+			try {
+				validateContentType(contentType);
+			} catch (RuntimeException exception) {
+				closeQuietly(response.body());
+				throw exception;
+			}
+			byte[] body;
+			try (InputStream stream = response.body()) {
+				body = readLimited(stream, configuration.maxResponseBytes(), "Web response");
+			} catch (IOException exception) {
+				throw new IllegalStateException("Failed while reading web response from " + currentUri, exception);
+			}
+			String contentEncoding = response.headers().firstValue("Content-Encoding").orElse("identity");
+			body = decodeContentEncoding(body, contentEncoding);
+			// Check the decompressed size too, to limit decompression bombs.
 			if (body.length > configuration.maxResponseBytes()) {
-				throw new IllegalStateException("Web response exceeds the " + "maximum allowed size of " + configuration.maxResponseBytes() + " bytes.");
+				throw new IllegalStateException("Decoded web response exceeds the maximum allowed size of " + configuration.maxResponseBytes() + " bytes.");
 			}
 			Charset charset = determineCharset(contentType);
-			String html = new String(body, charset);
-			String title = HtmlTextExtractor.extractTitle(html);
-			String text = HtmlTextExtractor.extractText(html, configuration.maxExtractedCharacters());
-			return new WebPage(requestedUri.toString(), currentUri.toString(), statusCode, contentType, title, text, HtmlLinkExtractor.extractLinks(html, currentUri, maxLinks));
+			String document = new String(body, charset);
+			String mediaType = mediaType(contentType);
+			if (mediaType.isBlank()) {
+				mediaType = "text/html";
+			}
+			if (looksLikeBinaryContent(document, mediaType)) {
+				throw new IllegalStateException(
+						"The server returned content that does not appear to be " + "readable text. Content-Type: " + (mediaType.isBlank() ? "(missing)" : mediaType) + "; URL: " + currentUri);
+			}
+			String title = isHtml(mediaType) ? HtmlTextExtractor.extractTitle(document) : "";
+			String text = extractReadableText(document, mediaType, configuration.maxExtractedCharacters());
+			List<String> links = isHtml(mediaType) ? HtmlLinkExtractor.extractLinks(document, currentUri, maxLinks) : List.of();
+			return new WebPage(requestedUri.toString(), currentUri.toString(), statusCode, contentType, title, text, links);
 		}
+	}
+
+	private byte[] readLimited(InputStream input, int maximumBytes, String description) throws IOException {
+		try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+			byte[] buffer = new byte[8192];
+			int total = 0;
+			int read;
+			while ((read = input.read(buffer)) != -1) {
+				if (read == 0) {
+					continue;
+				}
+				if (read > maximumBytes - total) {
+					throw new IllegalStateException(description + " exceeds the maximum allowed size of " + maximumBytes + " bytes.");
+				}
+				output.write(buffer, 0, read);
+				total += read;
+			}
+			return output.toByteArray();
+		}
+	}
+
+	private static void closeQuietly(InputStream input) {
+		if (input != null) {
+			try {
+				input.close();
+			} catch (IOException ignored) {
+				// Closing a discarded redirect/error body must not hide the primary result.
+			}
+		}
+	}
+
+	private byte[] decodeContentEncoding(byte[] body, String contentEncoding) {
+		if (body == null || body.length == 0) {
+			return body == null ? new byte[0] : body;
+		}
+		String encoding = contentEncoding == null ? "identity" : contentEncoding.trim().toLowerCase(Locale.ROOT);
+		if (encoding.isEmpty() || encoding.equals("identity")) {
+			return body;
+		}
+		// Multiple encodings would need to be decoded in reverse order.
+		// Reject them rather than silently passing compressed bytes to the model.
+		if (encoding.contains(",")) {
+			throw new IllegalStateException("Unsupported multiple Content-Encoding values: " + encoding);
+		}
+		try {
+			if (encoding.equals("gzip") || encoding.equals("x-gzip")) {
+				return readDecodedStream(new GZIPInputStream(new ByteArrayInputStream(body)));
+			}
+			if (encoding.equals("deflate")) {
+				return readDecodedStream(new InflaterInputStream(new ByteArrayInputStream(body)));
+			}
+		} catch (IOException exception) {
+			throw new IllegalStateException("Could not decompress the HTTP response (Content-Encoding: " + encoding + ").", exception);
+		}
+		throw new IllegalStateException("Unsupported HTTP Content-Encoding: " + encoding + ". Supported encodings are identity, gzip and deflate.");
+	}
+
+	private byte[] readDecodedStream(java.io.InputStream input) throws IOException {
+		try (java.io.InputStream stream = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+			byte[] buffer = new byte[8192];
+			int total = 0;
+			int read;
+			while ((read = stream.read(buffer)) != -1) {
+				if (read == 0) {
+					continue;
+				}
+				if (read > configuration.maxResponseBytes() - total) {
+					throw new IllegalStateException("Decompressed response exceeds the maximum allowed " + "size of " + configuration.maxResponseBytes() + " bytes.");
+				}
+				output.write(buffer, 0, read);
+				total += read;
+			}
+			return output.toByteArray();
+		}
+	}
+
+	private boolean looksLikeBinaryContent(String document, String mediaType) {
+		if (document == null || document.isEmpty()) {
+			return false;
+		}
+		if (isHtml(mediaType) || isXml(mediaType) || mediaType.equals("text/plain") || mediaType.equals("application/json")) {
+			// Some text documents legitimately contain replacement characters.
+			// Check for control bytes rather than rejecting them all.
+			int inspected = Math.min(document.length(), 4096);
+			int suspicious = 0;
+			for (int i = 0; i < inspected; i++) {
+				char ch = document.charAt(i);
+				if ((ch < 0x20 && ch != '\n' && ch != '\r' && ch != '\t') || ch == 0x7F) {
+					suspicious++;
+				}
+			}
+			return inspected > 0 && suspicious > Math.max(3, inspected / 100);
+		}
+		return false;
 	}
 
 	private boolean isRedirect(int statusCode) {
@@ -95,10 +219,42 @@ public final class WebClient implements WebPageFetcher {
 		if (contentType == null || contentType.isBlank()) {
 			return;
 		}
-		String mediaType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
-		if (!mediaType.equals("text/html") && !mediaType.equals("application/xhtml+xml")) {
-			throw new IllegalStateException("Unsupported web content type: " + mediaType);
+		String type = mediaType(contentType);
+		if (!isHtml(type) && !isXml(type) && !type.equals("text/plain") && !type.equals("application/json")) {
+			throw new IllegalStateException("Unsupported web content type: " + type);
 		}
+	}
+
+	static String mediaType(String contentType) {
+		return contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+	}
+
+	static boolean isHtml(String mediaType) {
+		return "text/html".equals(mediaType) || "application/xhtml+xml".equals(mediaType);
+	}
+
+	static boolean isXml(String mediaType) {
+		return "application/xml".equals(mediaType) || "text/xml".equals(mediaType) || "application/rss+xml".equals(mediaType) || "application/atom+xml".equals(mediaType);
+	}
+
+	static String extractReadableText(String document, String mediaType, int maxCharacters) {
+		if (maxCharacters < 1) {
+			throw new IllegalArgumentException("maxCharacters must be at least 1");
+		}
+		if (isHtml(mediaType)) {
+			return HtmlTextExtractor.extractText(document, maxCharacters);
+		}
+		String text = document == null ? "" : document;
+		if (isXml(mediaType)) {
+			// Keep element names such as <release> and <latest> so structured
+			// version metadata remains interpretable.
+			text = text.replaceAll("(?s)<!--.*?-->", " ").replaceAll("(?s)<\\?xml[^>]*\\?>", " ").replaceAll("(?s)<!DOCTYPE[^>]*>", " ");
+		}
+		text = text.replaceAll("[\\r\\n\\t]+", " ").replaceAll("\\s{2,}", " ").trim();
+		if (text.length() > maxCharacters) {
+			return text.substring(0, maxCharacters).trim();
+		}
+		return text;
 	}
 
 	private Charset determineCharset(String contentType) {
@@ -109,19 +265,14 @@ public final class WebClient implements WebPageFetcher {
 				if (!trimmed.toLowerCase(Locale.ROOT).startsWith("charset=")) {
 					continue;
 				}
-
-				String charsetName = trimmed.substring("charset=".length()).trim().replace("\"", "");
-
+				String charsetName = trimmed.substring("charset=".length()).trim().replace("\"", "").replace("'", "");
 				try {
-
 					return Charset.forName(charsetName);
-
 				} catch (Exception ignored) {
 					// Fall through to UTF-8.
 				}
 			}
 		}
-
 		return StandardCharsets.UTF_8;
 	}
 }

@@ -29,11 +29,11 @@ class AgentLoopTest {
 		SystemPromptManager promptManager = new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt"));
 		AgentLoop agentLoop = new AgentLoop(model, registry, promptManager);
 		List<Message> history = new ArrayList<>();
-		history.add(Message.user("Hello"));
+		history.add(Message.user("Explain recursion briefly"));
 		ModelResponse response = agentLoop.run(history);
 		assertEquals("final answer", response.content());
 		assertEquals(2, history.size());
-		assertEquals("Hello", history.get(0).content());
+		assertEquals("Explain recursion briefly", history.get(0).content());
 		assertEquals("final answer", history.get(1).content());
 		assertEquals(2, model.receivedMessages.size());
 		assertEquals(MessageRole.SYSTEM, model.receivedMessages.get(0).role());
@@ -48,7 +48,7 @@ class AgentLoopTest {
 		AgentContext context = AgentContext.restrictedTo("allowed-tool");
 		AgentLoop agentLoop = new AgentLoop(model, registry, promptManager, context);
 		List<Message> history = new ArrayList<>();
-		history.add(Message.user("Hello"));
+		history.add(Message.user("List the available tools"));
 		agentLoop.run(history);
 		assertEquals(1, model.receivedTools.size());
 		assertEquals("allowed-tool", model.receivedTools.get(0).name());
@@ -115,13 +115,11 @@ class AgentLoopTest {
 			if (calls == 1) {
 				return new ModelResponse("", List.of(new ToolCall("call-1", "secret-tool", "{}")));
 			}
-
 			return new ModelResponse("done");
 		}
 
 		@Override
 		public ModelInfo info() {
-
 			return new ModelInfo("test", "test-model", "test://model");
 		}
 	}

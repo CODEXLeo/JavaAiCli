@@ -213,4 +213,18 @@ class OllamaTextToolCallParserTest {
 				""";
 		assertNull(OllamaTextToolCallParser.parse(content, List.of(WEB_SEARCH)));
 	}
+
+	@Test
+	void parsesFlatToolCallEmittedBySomeModels() {
+		String content = """
+				{
+				  "name": "web_search",
+				  "query": "Oracle JDK latest version"
+				}
+				""";
+		ToolCall result = OllamaTextToolCallParser.parse(content, List.of(WEB_SEARCH));
+		assertNotNull(result);
+		assertEquals("web_search", result.name());
+		assertEquals("Oracle JDK latest version", JsonParser.parseObject(result.argumentsJson()).get("query"));
+	}
 }

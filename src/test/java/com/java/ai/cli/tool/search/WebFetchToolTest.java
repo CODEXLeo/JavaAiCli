@@ -68,30 +68,21 @@ class WebFetchToolTest {
 
 	@Test
 	void shouldRejectFileScheme() {
-
 		ToolResult result = execute("file:///C:/secret.txt");
-
 		assertFalse(result.success());
-
 		assertTrue(result.content().toLowerCase().contains("http"));
 	}
 
 	@Test
 	void shouldRejectUserInfoInUrl() {
-
 		ToolResult result = execute("https://user:password@example.com/");
-
 		assertFalse(result.success());
-
 		assertTrue(result.content().toLowerCase().contains("credentials"));
 	}
 
 	private ToolResult execute(String url) {
-
 		WebFetchConfig configuration = new WebFetchConfig("JavaAiCli-Test/1.0", 5, 1024 * 1024, 10_000, 3);
-
 		WebFetchTool tool = new WebFetchTool(new WebClient(configuration));
-
 		ToolCall toolCall = new ToolCall("test-call", "web_fetch", """
 				{
 				  "url": "%s"
@@ -99,5 +90,12 @@ class WebFetchToolTest {
 				""".formatted(url.replace("\"", "\\\"")));
 
 		return tool.execute(toolCall);
+	}
+
+	@Test
+	void shouldReportDnsFailureForUnreachableReservedHost() {
+		ToolResult result = execute("https://java-ai-cli-unresolvable-test-host.invalid/");
+		assertFalse(result.success());
+		assertTrue(result.content().contains("Unable to resolve host"));
 	}
 }

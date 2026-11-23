@@ -1,13 +1,14 @@
-
 package com.java.ai.cli.agent;
 
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -35,8 +36,10 @@ public final class ResearchBudget {
 
 	private final String question;
 	private final Set<String> executedTargets = new HashSet<>();
+	private final Set<String> failedSearchTargets = new HashSet<>();
+	private final Set<String> retriedFailedSearchTargets = new HashSet<>();
 	private final List<Evidence> evidence = new ArrayList<>();
-	private final Set<String> currentReleaseClaims = new HashSet<>();
+	private final Map<String, Set<String>> currentReleaseClaims = new HashMap<>();
 	private int searches;
 	private int fetches;
 	private boolean lastSearchHadNoEvidence;
@@ -61,17 +64,25 @@ public final class ResearchBudget {
 			return new Decision(false, "missing or invalid research target");
 		}
 		String key = name + ":" + target;
+		boolean retryAfterFailure = false;
 		if (executedTargets.contains(key)) {
-			return new Decision(false, "duplicate normalized target");
+			if (name.equals("web_search") && failedSearchTargets.contains(target) && !retriedFailedSearchTargets.contains(target)) {
+				retryAfterFailure = true;
+			} else {
+				return new Decision(false, "duplicate normalized target");
+			}
 		}
 		if (name.equals("web_search")) {
 			if (searches >= MAX_SEARCHES) {
 				return new Decision(false, "search budget exhausted");
 			}
 			if (searches == 1 && !maySearchAgain()) {
-				return new Decision(false, "additional search requires missing, stale, or conflicting evidence");
+				return new Decision(false, "additional search requires missing, stale, " + "or conflicting evidence");
 			}
 			searches++;
+			if (retryAfterFailure) {
+				retriedFailedSearchTargets.add(target);
+			}
 		} else {
 			if (fetches >= MAX_FETCHES) {
 				return new Decision(false, "fetch budget exhausted");
@@ -79,24 +90,49 @@ public final class ResearchBudget {
 			fetches++;
 		}
 		executedTargets.add(key);
-		return new Decision(true, "within research budget");
+		return new Decision(true, retryAfterFailure ? "one retry after previous failed search" : "within research budget");
 	}
 
 	/**
-	 * Updates the evidence state after a tool finishes.
+	 * Backward-compatible overload used by existing tests and callers.
 	 */
 	public void record(String toolName, ToolResult result) {
+		recordResult(toolName, null, result);
+	}
+
+	/**
+	 * Records the tool call as well as its result so failed normalized search
+	 * targets can be retried exactly once.
+	 */
+	public void record(ToolCall call, ToolResult result) {
+		Objects.requireNonNull(call, "call");
+		recordResult(call.name(), call, result);
+	}
+
+	private void recordResult(String toolName, ToolCall call, ToolResult result) {
 		Objects.requireNonNull(toolName, "toolName");
 		Objects.requireNonNull(result, "result");
 		String content = Objects.requireNonNullElse(result.content(), "");
 		if (toolName.equals("web_search")) {
 			Matcher matcher = RESULT_COUNT.matcher(content);
+			boolean noEvidence;
 			if (!result.success()) {
-				lastSearchHadNoEvidence = true;
+				noEvidence = true;
 			} else if (!matcher.find()) {
-				lastSearchHadNoEvidence = true;
+				noEvidence = true;
 			} else {
-				lastSearchHadNoEvidence = Integer.parseInt(matcher.group(1)) == 0;
+				noEvidence = Integer.parseInt(matcher.group(1)) == 0;
+			}
+			lastSearchHadNoEvidence = noEvidence;
+			if (call != null) {
+				String target = normalizedTarget(call);
+				if (target != null) {
+					if (noEvidence) {
+						failedSearchTargets.add(target);
+					} else {
+						failedSearchTargets.remove(target);
+					}
+				}
 			}
 			return;
 		}
@@ -105,29 +141,62 @@ public final class ResearchBudget {
 		}
 		Evidence assessment = assessFetchedPage(content);
 		evidence.add(assessment);
-		if (assessment.stale() || !assessment.directlyRelevant()) {
-			// A subsequent search can be justified to replace
-			// or strengthen weak evidence.
+		if (assessment.stale() || !assessment.directlyRelevant() || assessment.httpStatus() < 200 || assessment.httpStatus() >= 300) {
 			lastSearchHadNoEvidence = true;
 		}
 		detectVersionConflict(content);
 	}
 
+	/**
+	 * Marks the most recent search as insufficient for the user's source-quality
+	 * requirement, such as an official-documentation request returning only
+	 * third-party pages.
+	 *
+	 * This permits one meaningfully different follow-up query.
+	 */
+	public void markLastSearchAsInsufficient() {
+		lastSearchHadNoEvidence = true;
+	}
+
+	/**
+	 * Determines whether another search is justified.
+	 *
+	 * A successful search with usable results should normally be followed by
+	 * fetching one of its URLs. An empty fetched-page list alone is not sufficient
+	 * reason to spend the remaining search budget.
+	 *
+	 * A second search is permitted when the previous search failed, source-quality
+	 * requirements were not satisfied, fetched evidence is
+	 * stale/invalid/irrelevant, or conflicting evidence was detected.
+	 */
 	private boolean maySearchAgain() {
-		return lastSearchHadNoEvidence || contradictoryEvidence || evidence.stream().anyMatch(Evidence::stale) || evidence.stream().anyMatch(item -> !item.directlyRelevant());
+		return lastSearchHadNoEvidence || contradictoryEvidence || evidence.stream().anyMatch(Evidence::stale)
+				|| evidence.stream().anyMatch(item -> item.httpStatus() < 200 || item.httpStatus() >= 300 || !item.directlyRelevant());
 	}
 
 	private Evidence assessFetchedPage(String content) {
 		String title = find(TITLE, content, "Unavailable");
 		int status = findInt(HTTP_STATUS, content, -1);
 		String date = extractDate(content);
-		boolean stale = isStale(date);
+		boolean stale = isFreshnessSensitiveQuestion() && isStale(date);
 		String normalizedQuestion = normalizeWords(question);
 		String normalizedContent = normalizeWords(title + " " + content.substring(0, Math.min(content.length(), 12000)));
 		Set<String> questionWords = meaningfulWords(normalizedQuestion);
-		long overlap = questionWords.stream().filter(normalizedContent::contains).count();
-		// Heuristic only; this is not semantic proof of support.
-		boolean directlyRelevant = !questionWords.isEmpty() && overlap >= Math.min(2, questionWords.size());
+		boolean cLanguageQuestion = Pattern.compile("(?i)\\bc\\b").matcher(normalizedQuestion).find()
+				&& Pattern.compile("(?i)\\b(?:latest|current|newest|version|release|standard)\\b").matcher(normalizedQuestion).find();
+		boolean directlyRelevant;
+		if (cLanguageQuestion) {
+			boolean cStandardEvidence = Pattern.compile("(?i)\\bc(?:11|17|23)\\b|\\bc\\s+(?:programming\\s+)?language\\b|\\bc\\s+standard\\b|\\bwg14\\b|\\biso\\s*/?\\s*iec\\s+9899\\b")
+					.matcher(normalizedContent).find();
+			boolean currentStandardEvidence = Pattern.compile("(?i)\\b(?:latest|current|newest|release|released|revision|ratified|approved)\\b").matcher(normalizedContent).find();
+			directlyRelevant = cStandardEvidence && currentStandardEvidence;
+		} else {
+			long overlap = questionWords.stream().filter(word -> questionTermMatchesContent(word, normalizedContent)).count();
+			// Preserve the existing relevance threshold. Account for common
+			// equivalent wording without treating a URL or a single incidental
+			// word as sufficient evidence.
+			directlyRelevant = !questionWords.isEmpty() && overlap >= Math.min(2, questionWords.size());
+		}
 		String assessment;
 		if (status < 200 || status >= 300) {
 			assessment = "invalid_http_status";
@@ -141,49 +210,109 @@ public final class ResearchBudget {
 		return new Evidence(title, status, date, stale, directlyRelevant, assessment);
 	}
 
+	/**
+	 * Checks whether a meaningful question term occurs in the fetched content,
+	 * including a small set of common wording equivalents.
+	 *
+	 * This improves lexical relevance assessment; it does not establish that the
+	 * page proves the answer. Claim-level evidence validation remains a separate
+	 * responsibility.
+	 */
+	private boolean questionTermMatchesContent(String term, String normalizedContent) {
+		if (containsWord(normalizedContent, term)) {
+			return true;
+		}
+		return switch (term) {
+		case "created", "creator" -> containsAnyWord(normalizedContent, "developed", "developer", "founded", "founder", "built", "originated", "authored");
+		case "developed", "developer" -> containsAnyWord(normalizedContent, "created", "creator", "built", "originated");
+		case "founded", "founder" -> containsAnyWord(normalizedContent, "established", "started", "created");
+		case "established" -> containsAnyWord(normalizedContent, "founded", "started", "created");
+		default -> false;
+		};
+	}
+
+	private boolean containsAnyWord(String normalizedContent, String... terms) {
+		for (String term : terms) {
+			if (containsWord(normalizedContent, term)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean containsWord(String normalizedContent, String word) {
+		return Pattern.compile("(?:^|\\s)" + Pattern.quote(word) + "(?:$|\\s)").matcher(normalizedContent).find();
+	}
+
 	private void detectVersionConflict(String content) {
 		/*
-		 * A page can legitimately mention several Java releases, for example a release
-		 * archive. Multiple version numbers on one page are not enough to establish a
-		 * conflict.
+		 * Compare explicit current-release claims across fetched pages. Keep separate
+		 * statements separate and distinguish feature releases from LTS releases.
 		 *
-		 * Compare versions explicitly described as current/latest/ stable/GA across
-		 * independently fetched pages.
+		 * For example, Java 27 may be the latest feature release while Java 25 is the
+		 * latest LTS release. Those are not contradictory claims because they describe
+		 * different release tracks.
 		 */
-		Set<String> pageClaims = new HashSet<>();
-		Matcher matcher = VERSION.matcher(content);
-		String lower = content.toLowerCase(Locale.ROOT);
-		while (matcher.find()) {
-			int start = Math.max(0, matcher.start() - 60);
-			int end = Math.min(content.length(), matcher.end() + 80);
-			String context = lower.substring(start, end);
-			if (context.matches("(?s).*\\b(current|latest|stable|ga|generally available)\\b.*")) {
-				pageClaims.add(matcher.group(1));
+		Map<String, Set<String>> pageClaims = new HashMap<>();
+		String lowerContent = content.toLowerCase(Locale.ROOT);
+		String[] statements = lowerContent.split("(?<=[.!?])\\s+|[\\r\\n;]+" + "|\\s+(?:and|while|whereas|but|in contrast)\\s+");
+		Pattern currentClaimPattern = Pattern.compile("\\b(current|latest|stable|ga|generally available)\\b");
+		for (String statement : statements) {
+			if (!currentClaimPattern.matcher(statement).find()) {
+				continue;
+			}
+			String category = releaseCategory(statement);
+			Matcher matcher = VERSION.matcher(statement);
+			while (matcher.find()) {
+				pageClaims.computeIfAbsent(category, ignored -> new HashSet<>()).add(matcher.group(1));
 			}
 		}
 		/*
-		 * Only a page with exactly one current-release claim is added to cross-page
-		 * comparison. A page containing several competing claims is ambiguous by
-		 * itself.
+		 * Only compare categories for which each page makes one unambiguous claim. A
+		 * page listing multiple current versions in one category is ambiguous and is
+		 * not used as a conflict signal.
 		 */
-		if (pageClaims.size() == 1) {
-			currentReleaseClaims.add(pageClaims.iterator().next());
-			if (currentReleaseClaims.size() > 1) {
+		for (Map.Entry<String, Set<String>> entry : pageClaims.entrySet()) {
+			if (entry.getValue().size() != 1) {
+				continue;
+			}
+			Set<String> claims = currentReleaseClaims.computeIfAbsent(entry.getKey(), ignored -> new HashSet<>());
+			claims.add(entry.getValue().iterator().next());
+			if (claims.size() > 1) {
 				contradictoryEvidence = true;
 			}
 		}
-		// Explicit conflict language is a heuristic signal.
-		if (lower.contains("contradicts") || lower.contains("in contrast") || lower.contains("conflicting information") || lower.contains("superseded by")) {
-			contradictoryEvidence = true;
+	}
+
+	private String releaseCategory(String statement) {
+		if (Pattern.compile("\\blts\\b").matcher(statement).find()) {
+			return "LTS";
 		}
+		if (Pattern.compile("\\bfeature(?:\\s+(?:release|version))?\\b").matcher(statement).find()) {
+			return "feature";
+		}
+		return "general";
+	}
+
+	/**
+	 * Human-readable claims that caused a conflict. These claims are heuristic
+	 * extractions, not source verification.
+	 */
+	public String conflictingClaimsSummary() {
+		List<String> conflicts = new ArrayList<>();
+		for (Map.Entry<String, Set<String>> entry : currentReleaseClaims.entrySet()) {
+			if (entry.getValue().size() > 1) {
+				List<String> versions = new ArrayList<>(entry.getValue());
+				versions.sort(String::compareTo);
+				conflicts.add(entry.getKey() + " release claims: Java " + String.join(" vs Java ", versions));
+			}
+		}
+		return conflicts.isEmpty() ? "no explicit conflicting release claims" : String.join("; ", conflicts);
 	}
 
 	private String extractDate(String content) {
 		Matcher matcher = ISO_DATE.matcher(content);
-		if (matcher.find()) {
-			return matcher.group(1);
-		}
-		return "Unavailable";
+		return matcher.find() ? matcher.group(1) : "Unavailable";
 	}
 
 	private boolean isStale(String value) {
@@ -196,6 +325,40 @@ public final class ResearchBudget {
 		} catch (DateTimeParseException exception) {
 			return false;
 		}
+	}
+
+	/**
+	 * Determines whether publication-date freshness is material to the question.
+	 * Historical and biographical facts are not automatically considered stale
+	 * merely because the source page is old.
+	 */
+	private boolean isFreshnessSensitiveQuestion() {
+		String normalized = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
+		boolean explicitCurrentness = Pattern.compile("(?i)\\b(?:latest|current|currently|newest|recent|" + "today|now|this year|up to date|" + "as of today|as of now|breaking)\\b").matcher(normalized)
+				.find();
+		if (explicitCurrentness) {
+			return true;
+		}
+		/*
+		 * A result for the current or a future year is time-sensitive even when the
+		 * question does not explicitly say "latest" or "current".
+		 */
+		Matcher yearMatcher = Pattern.compile("\\b((?:19|20)\\d{2})\\b").matcher(normalized);
+		boolean hasCurrentOrFutureYear = false;
+		int currentYear = java.time.Year.now().getValue();
+		while (yearMatcher.find()) {
+			try {
+				int year = Integer.parseInt(yearMatcher.group(1));
+				if (year >= currentYear) {
+					hasCurrentOrFutureYear = true;
+					break;
+				}
+			} catch (NumberFormatException ignored) {
+				// Ignore malformed year tokens.
+			}
+		}
+		boolean asksForOutcome = Pattern.compile("(?i)\\b(?:winner|winners|champion|champions|" + "won|result|results|score|scores|" + "standings|outcome)\\b").matcher(normalized).find();
+		return hasCurrentOrFutureYear && asksForOutcome;
 	}
 
 	private String normalizedTarget(ToolCall call) {
@@ -228,8 +391,8 @@ public final class ResearchBudget {
 			if (path == null || path.isBlank()) {
 				path = "/";
 			}
-			// Preserve meaningful query parameters, but discard
-			// common tracking parameters. Fragments are ignored.
+			// Preserve meaningful parameters and discard common
+			// tracking parameters.
 			List<String> queryParts = new ArrayList<>();
 			String rawQuery = uri.getRawQuery();
 			if (rawQuery != null && !rawQuery.isBlank()) {
@@ -292,6 +455,25 @@ public final class ResearchBudget {
 		return fetches;
 	}
 
+	/**
+	 * True when the remaining search budget is justified by failed, stale,
+	 * irrelevant, or explicitly insufficient fetched evidence.
+	 */
+	public boolean followUpSearchAllowed() {
+		return searches < MAX_SEARCHES && maySearchAgain();
+	}
+
+	/**
+	 * True while the currently collected evidence is known to be insufficient.
+	 *
+	 * This deliberately does not check the remaining search budget. The agent may
+	 * need to fetch a second URL from an already completed search even when no
+	 * additional search is permitted.
+	 */
+	public boolean evidenceInsufficient() {
+		return maySearchAgain();
+	}
+
 	public boolean hasConflictingEvidence() {
 		return contradictoryEvidence;
 	}
@@ -314,7 +496,7 @@ public final class ResearchBudget {
 					.append(", stale=").append(item.stale()).append(", directlyRelevant=").append(item.directlyRelevant()).append(", assessment=").append(item.assessment());
 		}
 		if (contradictoryEvidence) {
-			result.append(" | conflictDetected=true");
+			result.append(" | conflictDetected=true (").append(conflictingClaimsSummary()).append(")");
 		}
 		return result.toString();
 	}

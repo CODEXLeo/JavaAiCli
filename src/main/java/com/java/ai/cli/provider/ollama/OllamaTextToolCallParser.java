@@ -38,16 +38,31 @@ final class OllamaTextToolCallParser {
 		} catch (RuntimeException ignored) {
 			return null;
 		}
-		if (!request.keySet().equals(REQUEST_KEYS)) {
-			return null;
-		}
 		Object nameValue = request.get("name");
 		if (!(nameValue instanceof String name) || name.isBlank()) {
 			return null;
 		}
 		ToolDefinition definition = advertisedTools.stream().filter(tool -> tool.name().equals(name)).findFirst().orElse(null);
-		if (definition == null || !(request.get("arguments") instanceof Map<?, ?> rawArguments)) {
+		if (definition == null) {
 			return null;
+		}
+		final Map<?, ?> rawArguments;
+		if (request.containsKey("arguments")) {
+			// Standard text-form tool call:
+			// {"name":"web_search","arguments":{"query":"..."}}
+			if (!request.keySet().equals(REQUEST_KEYS) || !(request.get("arguments") instanceof Map<?, ?> map)) {
+				return null;
+			}
+			rawArguments = map;
+		} else {
+			// Some models emit arguments at the top level:
+			// {"name":"web_search","query":"..."}
+			if (request.size() < 2) {
+				return null;
+			}
+			Map<String, Object> flatArguments = new LinkedHashMap<>(request);
+			flatArguments.remove("name");
+			rawArguments = flatArguments;
 		}
 		final Map<String, Object> arguments;
 		final Map<String, Object> schema;
@@ -57,6 +72,7 @@ final class OllamaTextToolCallParser {
 		} catch (RuntimeException ignored) {
 			return null;
 		}
+		// Never execute a tool call that violates its advertised schema.
 		if (!matchesSchema(arguments, schema)) {
 			return null;
 		}

@@ -11,12 +11,10 @@ public record ToolResult(String toolCallId, String toolName, boolean success, St
 	}
 
 	public static ToolResult success(String toolCallId, String toolName, String content) {
-
 		return new ToolResult(toolCallId, toolName, true, content);
 	}
 
 	public static ToolResult failure(String toolCallId, String toolName, String content) {
-
 		return new ToolResult(toolCallId, toolName, false, content);
 	}
 }
