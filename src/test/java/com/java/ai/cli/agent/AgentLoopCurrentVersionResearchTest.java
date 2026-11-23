@@ -77,7 +77,7 @@ class AgentLoopCurrentVersionResearchTest {
 
 			@Override
 			public ToolResult execute(ToolCall call) {
-				return ToolResult.success(call.id(), name(), "Search engine: test\nQuery: latest C standard version\nResults: 1\n\n1. C23 standard\nURL: https://example.org/c-standard");
+				return ToolResult.success(call.id(), name(), "Search engine: test\nQuery: latest C standard version\nResults: 1\n\n1. C23 standard\nURL: https://www.open-std.org/jtc1/sc22/wg14/");
 			}
 		};
 		Tool fetch = new Tool() {
@@ -100,23 +100,23 @@ class AgentLoopCurrentVersionResearchTest {
 			@Override
 			public ToolResult execute(ToolCall call) {
 				Map<String, Object> args = JsonParser.parseObject(call.argumentsJson());
-				assertEquals("https://example.org/c-standard", args.get("url"));
+				assertEquals("https://www.open-std.org/jtc1/sc22/wg14/", args.get("url"));
 				return ToolResult.success(call.id(), name(),
-						"URL: https://example.org/c-standard\nHTTP status: 200\nContent-Type: text/html; charset=utf-8\nTitle: C23 standard\n\nC23 is the latest published C language standard revision. The C programming language standard defines syntax, semantics, and library requirements for conforming implementations. The latest revision supersedes the earlier C17 standard for current language-standard references.");
+						"URL: https://www.open-std.org/jtc1/sc22/wg14/\nHTTP status: 200\nContent-Type: text/html; charset=utf-8\nTitle: C23 standard\n\nC23 is the latest published C language standard revision. The C programming language standard defines syntax, semantics, and library requirements for conforming implementations. The latest revision supersedes the earlier C17 standard for current language-standard references.");
 			}
 		};
 		AgentLoop loop = new AgentLoop(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
 				new PrivacyFilter(), 6);
 		ModelResponse response = loop.run(new ArrayList<>(List.of(Message.user("latest C version"))));
 		assertTrue(response.content().contains("C23"));
-		assertTrue(response.content().contains("https://example.org/c-standard"));
+		assertTrue(response.content().contains("https://www.open-std.org/jtc1/sc22/wg14/"));
 		assertFalse(response.content().contains("C17"));
 	}
 
 	@Test
 	void rejectsUnrelatedFetchedVersionPageAndContinuesResearch() {
 		String pythonUrl = "https://www.python.org/downloads/";
-		String cStandardUrl = "https://example.org/c-standard";
+		String cStandardUrl = "https://www.open-std.org/jtc1/sc22/wg14/";
 		ChatModel model = new ChatModel() {
 
 			int calls;

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,6 +27,9 @@ import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
 import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.version.VersionProfile;
+import com.java.ai.cli.version.VersionProfiles;
+import com.java.ai.cli.version.VersionSubject;
 
 public final class AgentLoop {
 
@@ -56,9 +60,7 @@ public final class AgentLoop {
 	 * Header of the application-generated bibliography. Only the application may
 	 * produce it, and only from this turn's real tool messages.
 	 */
-	/**
-	 * spring.io/projects/spring-boot labels the newest GA line "4.0.0 CURRENT GA".
-	 */
+	/** spring.io/projects/spring-boot labels the newest GA line "4.0.0 CURRENT GA". */
 	static final Pattern SPRING_CURRENT_GA = Pattern.compile("(?i)(?<![\\d.])(\\d+\\.\\d+\\.\\d+)\\s+CURRENT\\s+GA\\b");
 
 	static boolean isSpringBootProjectPage(String value) {
@@ -80,8 +82,7 @@ public final class AgentLoop {
 	 * turn in which no tool ran.
 	 */
 	private static final Pattern APP_FOOTER_START = Pattern.compile("(?m)^(?:" + Pattern.quote(APP_SOURCES_HEADER) + "|Sources inspected:|Sources collected \\(not yet verified)");
-	private static final Pattern FABRICATED_PROVENANCE = Pattern
-			.compile("(?i)" + Pattern.quote(APP_SOURCES_HEADER) + "|pages fetched and inspected\\s*\\(\\d+\\)|distinct search results returned\\s*\\(\\d+\\)");
+	private static final Pattern FABRICATED_PROVENANCE = Pattern.compile("(?i)" + Pattern.quote(APP_SOURCES_HEADER) + "|pages fetched and inspected\\s*\\(\\d+\\)|distinct search results returned\\s*\\(\\d+\\)");
 
 	/**
 	 * Year-specific outcomes require research when the year is beyond the selected
@@ -360,8 +361,8 @@ public final class AgentLoop {
 				 * A model that claims "pages fetched" or prints the application's bibliography
 				 * header although no web tool ran in this turn has fabricated its sources.
 				 * Observed with qwen2.5-coder:3b, which copied the footer of the previous
-				 * answer. Escalate to real research when tools are available; otherwise strip
-				 * the fabricated block before it reaches the user.
+				 * answer. Escalate to real research when tools are available; otherwise
+				 * strip the fabricated block before it reaches the user.
 				 */
 				boolean webResearchThisTurn = currentTurnHistory(conversationHistory, turnStartIndex).stream()
 						.anyMatch(message -> message.role() == MessageRole.TOOL || message.toolCalls().stream().anyMatch(call -> isWebResearchTool(call.name())));
@@ -829,9 +830,10 @@ public final class AgentLoop {
 			if (!status.find()) {
 				continue;
 			}
-			if (currentVersion && Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(lowerQuestion).find()) {
+			if (currentVersion) {
 				Matcher sourceUrl = ResearchEnforcementState.URL_PATTERN.matcher(message.content());
-				if (sourceUrl.find() && isVersionScopedJavaUrl(sourceUrl.group(1).replaceAll("[),.;]+$", ""))) {
+				if (sourceUrl.find() && isVersionScopedFor(question, sourceUrl.group(1).replaceAll("[),.;]+$", ""))) {
+					// A page about one release line cannot support "latest" overall.
 					continue;
 				}
 			}
@@ -858,8 +860,8 @@ public final class AgentLoop {
 		if (currentEvent) {
 			/*
 			 * The page URL identifies the page (".../canadamexicousa2026/...") and FIFA
-			 * brands tournaments with two-digit years ("FIFA World Cup 26"). Both establish
-			 * the tournament year even when the body never spells out "2026".
+			 * brands tournaments with two-digit years ("FIFA World Cup 26"). Both
+			 * establish the tournament year even when the body never spells out "2026".
 			 */
 			StringBuilder yearEvidence = new StringBuilder();
 			Matcher fetchedUrls = Pattern.compile("(?im)^url:\\s*(\\S+)").matcher(rawEvidence);
@@ -956,11 +958,11 @@ public final class AgentLoop {
 			return false;
 		}
 		String normalizedQuestion = normalizeForEvidence(question);
-		boolean knownProductQuestion = Pattern.compile("(?i)\\b(?:java|jdk|jre|spring\\s*boot|ollama|python|node(?:\\.js)?|maven|gradle|kotlin|rust|docker|kubernetes)\\b").matcher(normalizedQuestion)
-				.find();
-		if (knownProductQuestion) {
-			Matcher knownVersion = Pattern.compile(
-					"(?i)\\b(?:jdk|java(?:\\s+se)?|spring\\s*boot|ollama|python|node(?:\\.js)?|maven|gradle|kotlin|rust|docker|kubernetes)\\s*(?:(?:version|release|stable\\s+release)\\s*)?(?:is\\s*)?(?:v)?(\\d+(?:\\.\\d+){0,3})\\b")
+		VersionSubject subject = VersionProfiles.detect(question);
+		if (subject.isKnown() && !subject.is("c")) {
+			VersionProfile profile = subject.profile();
+			Matcher knownVersion = Pattern
+					.compile("(?i)\\b(?:" + profile.evidenceProduct() + ")\\s*(?:(?:version|release|stable\\s+release)\\s*)?(?:is\\s*)?(?:v)?(\\d+(?:\\.\\d+){0,3}|\\d{2}H[12])\\b")
 					.matcher(safeAnswer);
 			boolean foundKnownVersion = false;
 			while (knownVersion.find()) {
@@ -972,7 +974,7 @@ public final class AgentLoop {
 			if (foundKnownVersion) {
 				return true;
 			}
-			boolean mentionsKnownProduct = Pattern.compile("(?i)\\b(?:java|jdk|jre|spring\\s*boot|ollama|python|node(?:\\.js)?|maven|gradle|kotlin|rust|docker|kubernetes)\\b").matcher(safeAnswer).find();
+			boolean mentionsKnownProduct = profile.mentionedIn(safeAnswer);
 			Matcher standaloneVersion = Pattern.compile("(?<![\\d.])\\d{1,3}(?:\\.\\d+){0,3}(?![\\d.])").matcher(safeAnswer);
 			if (mentionsKnownProduct && standaloneVersion.find()) {
 				Matcher versionAtEnd = Pattern.compile("(?i)(?:^|\\s)(\\d{1,3}(?:\\.\\d+){0,3})(?=\\s|[,.!?;:]|$)").matcher(safeAnswer);
@@ -1071,25 +1073,7 @@ public final class AgentLoop {
 			return false;
 		}
 		Pattern exactVersion = Pattern.compile("(?<![\\d.])" + Pattern.quote(version) + "(?![\\d.])");
-		String q = normalizeForEvidence(question).replaceAll("(?i)\\bspringboot\\b", "spring boot");
-		String productPattern;
-		if (Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(q).find()) {
-			productPattern = "(?:jdk|java(?:\\s+se)?)";
-		} else if (q.contains("spring boot")) {
-			productPattern = "spring\\s*boot";
-		} else if (q.contains("python")) {
-			productPattern = "python";
-		} else if (q.contains("windows")) {
-			productPattern = "windows(?:\\s+11)?";
-		} else if (q.contains("android")) {
-			productPattern = "android";
-		} else if (q.contains("node")) {
-			productPattern = "node(?:\\.js)?";
-		} else if (q.contains("ollama")) {
-			productPattern = "ollama";
-		} else {
-			productPattern = "(?:maven|gradle|kotlin|rust|docker|kubernetes)";
-		}
+		String productPattern = evidenceProductPattern(question);
 		Pattern productVersion = Pattern
 				.compile("(?i)\\b" + productPattern + "[^\\r\\n.!?;]{0,45}\\b" + Pattern.quote(version) + "\\b" + "|\\b" + Pattern.quote(version) + "\\b[^\\r\\n.!?;]{0,45}\\b" + productPattern + "\\b");
 		/*
@@ -1112,9 +1096,6 @@ public final class AgentLoop {
 				boolean release = Pattern.compile("(?i)\\b(?:release|released|version|downloads?|" + "edition|build|revision|lts|long term support|" + "general availability|generally available|"
 						+ "production release|feature release)\\b").matcher(clause).find();
 				if (current && release) {
-					return true;
-				}
-				if (q.contains("python") && Pattern.compile("(?i)\\blatest python(?:\\s+\\d+)?\\s+release\\b").matcher(clause).find()) {
 					return true;
 				}
 			}
@@ -1184,22 +1165,22 @@ public final class AgentLoop {
 	 */
 
 	private ModelResponse deterministicCurrentVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
-		String lowerQuestion = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
-		boolean javaQuestion = Pattern.compile("\\b(?:java|jdk|jre)\\b").matcher(lowerQuestion).find();
-		boolean springBootQuestion = Pattern.compile("\\bspring\\s*boot\\b|\\bspringboot\\b").matcher(lowerQuestion).find();
-		boolean pythonQuestion = Pattern.compile("\\bpython\\b").matcher(lowerQuestion).find();
+		VersionSubject subject = VersionProfiles.detect(question);
+		boolean javaQuestion = subject.is("java");
+		boolean springBootQuestion = subject.is("spring-boot");
+		boolean pythonQuestion = subject.is("python");
 		if (!javaQuestion && !springBootQuestion && !pythonQuestion) {
 			return null;
 		}
 		if (javaQuestion) {
 			/*
-			 * Java is evaluated across every fetched official page instead of returning the
-			 * first page that contains a "latest" sentence. A version-scoped page (for
-			 * example .../javase/24all-relnotes.html or jdk.java.net/24) only describes one
-			 * feature line, so it can never prove the newest release overall; with
-			 * qwen2.5-coder:3b this produced "JDK 24.0.2 is the latest" while JDK 27 was
-			 * current. Returning null lets the loop fetch a non-scoped source
-			 * (release-notes index, downloads page, jdk.java.net).
+			 * Java is evaluated across every fetched official page instead of returning
+			 * the first page that contains a "latest" sentence. A version-scoped page
+			 * (for example .../javase/24all-relnotes.html or jdk.java.net/24) only
+			 * describes one feature line, so it can never prove the newest release
+			 * overall; with qwen2.5-coder:3b this produced "JDK 24.0.2 is the latest"
+			 * while JDK 27 was current. Returning null lets the loop fetch a
+			 * non-scoped source (release-notes index, downloads page, jdk.java.net).
 			 */
 			ModelResponse javaAnswer = deterministicJavaVersionResponse(question, history, handler);
 			if (javaAnswer != null) {
@@ -1228,7 +1209,7 @@ public final class AgentLoop {
 				continue;
 			}
 			String url = urlMatcher.group(1);
-			if (!isOfficialVersionSource(url, javaQuestion, springBootQuestion, pythonQuestion)) {
+			if (!subject.profile().isVersionSource(url)) {
 				continue;
 			}
 			String answer = null;
@@ -1349,7 +1330,7 @@ public final class AgentLoop {
 				continue;
 			}
 			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
-			if (status < 200 || status >= 300 || !isOfficialVersionSource(url, true, false, false) || isVersionScopedJavaUrl(url)) {
+			if (status < 200 || status >= 300 || !VersionProfiles.require("java").isVersionSource(url) || isVersionScopedJavaUrl(url)) {
 				continue;
 			}
 			String latest;
@@ -1411,21 +1392,7 @@ public final class AgentLoop {
 	 * "latest" about its own update line but not about Java as a whole.
 	 */
 	static boolean isVersionScopedJavaUrl(String value) {
-		try {
-			URI uri = URI.create(Objects.requireNonNullElse(value, "").trim());
-			String host = Objects.requireNonNullElse(uri.getHost(), "").toLowerCase(Locale.ROOT);
-			String path = Objects.requireNonNullElse(uri.getPath(), "").toLowerCase(Locale.ROOT);
-			if ((host.equals("jdk.java.net") || host.endsWith(".jdk.java.net")) && path.matches("^/\\d{1,2}(?:/.*)?$")) {
-				return true;
-			}
-			if ((host.equals("openjdk.org") || host.endsWith(".openjdk.org")) && path.matches("^/projects/jdk/\\d{1,2}(?:/.*)?$")) {
-				return true;
-			}
-			return path.matches(".*/(?:jdk-?)?\\d{1,2}(?:[-.u]\\d+)*u?(?:all)?-?relnotes?(?:-issues)?(?:\\.html?)?$") || path.matches(".*/javase/\\d{1,2}(?:/.*)?$")
-					|| path.matches(".*/jdk\\d{1,2}(?:u\\d+)?[-/].*");
-		} catch (RuntimeException exception) {
-			return false;
-		}
+		return VersionProfiles.require("java").isVersionScoped(value);
 	}
 
 	static int compareVersions(String left, String right) {
@@ -1469,41 +1436,41 @@ public final class AgentLoop {
 		return null;
 	}
 
-	private boolean isOfficialVersionSource(String value, boolean javaQuestion, boolean springBootQuestion, boolean pythonQuestion) {
-		try {
-			URI uri = URI.create(value);
-			String host = uri.getHost();
-			if (host == null || !"https".equalsIgnoreCase(uri.getScheme())) {
-				return false;
-			}
-			host = host.toLowerCase(Locale.ROOT);
-			if (javaQuestion) {
-				return host.equals("oracle.com") || host.endsWith(".oracle.com") || host.equals("openjdk.org") || host.endsWith(".openjdk.org") || host.equals("jdk.java.net")
-						|| host.endsWith(".jdk.java.net");
-			}
-			if (springBootQuestion) {
-				return host.equals("spring.io") || host.endsWith(".spring.io") || host.equals("repo.maven.apache.org")
-						|| (host.equals("github.com") && uri.getPath() != null && uri.getPath().startsWith("/spring-projects/spring-boot/"));
-			}
-			if (pythonQuestion) {
-				return (host.equals("python.org") || host.endsWith(".python.org")) && Objects.requireNonNullElse(uri.getPath(), "").toLowerCase(Locale.ROOT).startsWith("/downloads");
-			}
-			return false;
-		} catch (RuntimeException exception) {
-			return false;
+	/**
+	 * Regex fragment naming the question's product inside a page clause: the
+	 * registered profile's evidence pattern, the unregistered subject's own words,
+	 * or (no subject) any registered product.
+	 */
+	static String evidenceProductPattern(String question) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		if (subject.isKnown() && subject.profile().evidenceProduct() != null) {
+			return "(?:" + subject.profile().evidenceProduct() + ")";
 		}
+		if (!subject.productTokens().isEmpty()) {
+			return "(?:" + subject.productTokens().stream().map(Pattern::quote).collect(java.util.stream.Collectors.joining("\\s*")) + ")";
+		}
+		return "(?:" + VersionProfiles.all().stream().map(VersionProfile::evidenceProduct).filter(Objects::nonNull).collect(java.util.stream.Collectors.joining("|")) + ")";
+	}
+
+	/**
+	 * True when the URL covers one release line of the question's product only
+	 * (generic rule plus the product's own scoped-URL patterns).
+	 */
+	static boolean isVersionScopedFor(String question, String url) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		return subject.isKnown() ? subject.profile().isVersionScoped(url) : VersionProfiles.isVersionScopedUrl(url);
 	}
 
 	private static boolean isFifaWorldCupWinnerQuestion(String question) {
 		String normalized = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT).replaceAll("(?i)\\bworldcup\\b", "world cup");
 		/*
-		 * "fifa 2026 winner" (no "world cup") is how people actually ask. Requiring the
-		 * words "world cup" skipped the deterministic extractor for exactly the
+		 * "fifa 2026 winner" (no "world cup") is how people actually ask. Requiring
+		 * the words "world cup" skipped the deterministic extractor for exactly the
 		 * question in the failing session. Fetched pages must still mention the World
 		 * Cup before a winner is extracted.
 		 */
-		return Pattern.compile("(?is).*\\bfifa\\b.*\\b(?:winner|winners|champion|champions|won|result|results|final)\\b.*").matcher(normalized).matches() && YEAR_TOKEN.matcher(normalized).find()
-				&& !normalized.contains("club world cup") && !normalized.contains("women");
+		return Pattern.compile("(?is).*\\bfifa\\b.*\\b(?:winner|winners|champion|champions|won|result|results|final)\\b.*").matcher(normalized).matches()
+				&& YEAR_TOKEN.matcher(normalized).find() && !normalized.contains("club world cup") && !normalized.contains("women");
 	}
 
 	private ModelResponse deterministicFifaWorldCupWinnerResponse(String question, List<Message> history, ModelStreamHandler handler) {
@@ -1566,16 +1533,14 @@ public final class AgentLoop {
 		String team = TEAM_NAME;
 		String cup = "(?:(?:the\\s+)?(?:" + Pattern.quote(year) + "\\s+)?(?:FIFA\\s+)?World\\s+Cup(?:\\s+" + yearAlt + ")?)";
 		List<Pattern> patterns = List.of(
-				// "Spain won the FIFA World Cup 26", "Spain lift the World Cup", "Spain claimed
-				// their second World Cup title"
+				// "Spain won the FIFA World Cup 26", "Spain lift the World Cup", "Spain claimed their second World Cup title"
 				Pattern.compile("(?i)\\b(" + team + ")\\s+(?:have\\s+|has\\s+)?(?:won|win|wins|lifted|lift|lifts|claimed|claim|claims|clinched|clinch|clinches|secured|secure|secures)\\s+"
 						+ "(?:the|their|its|a)?\\s*(?:first|second|third|fourth|fifth|sixth|maiden|\\d+(?:st|nd|rd|th))?\\s*" + cup + "(?:\\s+(?:title|trophy|crown|final))?"),
 				// "2026 FIFA World Cup ... won by Spain"
 				Pattern.compile("(?i)" + cup + "[^.!?]{0,100}?\\bwon\\s+by\\s+(" + team + ")"),
-				// "Spain beat Argentina 2-1 in the World Cup 26 final" / "... to win the World
-				// Cup"
-				Pattern.compile("(?i)\\b(" + team + ")\\s+(?:beat|beats|defeated|defeat|defeats|overcame|edged(?:\\s+past)?|downed|stunned)\\s+" + team + "[^.!?]{0,60}?\\b(?:in\\s+the\\s+(?:" + cup
-						+ "\\s+)?final|to\\s+(?:win|lift|claim)\\s+" + cup + ")"),
+				// "Spain beat Argentina 2-1 in the World Cup 26 final" / "... to win the World Cup"
+				Pattern.compile("(?i)\\b(" + team + ")\\s+(?:beat|beats|defeated|defeat|defeats|overcame|edged(?:\\s+past)?|downed|stunned)\\s+" + team
+						+ "[^.!?]{0,60}?\\b(?:in\\s+the\\s+(?:" + cup + "\\s+)?final|to\\s+(?:win|lift|claim)\\s+" + cup + ")"),
 				// "Spain are world champions", "Spain were crowned world champions"
 				Pattern.compile("(?i)\\b(" + team + ")\\s+(?:are|were|have\\s+been|has\\s+been)?\\s*(?:crowned\\s+)?(?:the\\s+)?(?:new\\s+)?(?:world|" + cup + ")\\s+champions?\\b"),
 				// "World champions Spain"
@@ -1597,8 +1562,8 @@ public final class AgentLoop {
 			return false;
 		}
 		String lower = candidate.toLowerCase(Locale.ROOT);
-		return !Set.of("fifa", "world cup", "fifa world cup", "the world cup", "world", "champions", "they", "it", "he", "she", "we", "who", "which", "final", "the final", "this", "that").contains(lower)
-				&& !lower.startsWith("fifa ") && !lower.startsWith("world cup");
+		return !Set.of("fifa", "world cup", "fifa world cup", "the world cup", "world", "champions", "they", "it", "he", "she", "we", "who", "which", "final", "the final", "this", "that")
+				.contains(lower) && !lower.startsWith("fifa ") && !lower.startsWith("world cup");
 	}
 
 	private boolean isTrustedFifaResultSourceUrl(String value) {
@@ -2238,7 +2203,7 @@ public final class AgentLoop {
 		String lower = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
 		boolean currentFact = ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches() || ResearchEnforcementState.CURRENT_EVENT_REQUEST.matcher(lower).matches()
 				|| ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(lower).matches();
-		if (currentFact && Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(lower).find() && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
+		if (currentFact && VersionProfiles.detect(question).is("java") && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
 			return searchNumber <= 1 ? "site:jdk.java.net current JDK feature release" : "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html latest JDK stable release";
 		}
 		return limitQuery(topic + (currentFact ? " official current source" : " official source"));
@@ -2280,9 +2245,24 @@ public final class AgentLoop {
 			}
 		}
 		if (currentVersion) {
-			boolean javaQuestion = lowerQuestion.matches("(?s).*\\b(?:java|jdk|jre)\\b.*");
-			boolean pythonQuestion = lowerQuestion.matches("(?s).*\\bpython\\b.*");
-			boolean androidQuestion = lowerQuestion.matches("(?s).*\\bandroid\\b.*");
+			VersionSubject subject = VersionProfiles.detect(question);
+			boolean javaQuestion = subject.is("java");
+			boolean pythonQuestion = subject.is("python");
+			boolean androidQuestion = subject.is("android");
+			if (subject.isKnown()) {
+				// Registry-driven ranking for every product: own release pages first,
+				// pages about a single release line last.
+				if (subject.profile().isReleasePage(url)) {
+					score += 20;
+				} else if (subject.profile().isVersionSource(url)) {
+					score += 10;
+				}
+				if (subject.profile().isVersionScoped(url)) {
+					score -= 15;
+				}
+			} else if (VersionProfiles.isPlausiblyOfficial(url, subject)) {
+				score += 20;
+			}
 			if (javaQuestion) {
 				if (lowerUrl.contains("jdk.java.net")) {
 					score += 40;
@@ -2878,12 +2858,13 @@ public final class AgentLoop {
 			String raw = Objects.requireNonNullElse(content, "").toLowerCase(Locale.ROOT);
 			String normalizedRequestedUrl = Objects.requireNonNullElse(requestedUrl, "").toLowerCase(Locale.ROOT);
 			String normalizedFetchedUrl = Objects.requireNonNullElse(fetchedUrl, "").toLowerCase(Locale.ROOT);
-			boolean javaQuestion = Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(question).find();
+			VersionSubject subject = VersionProfiles.detect(question);
+			boolean javaQuestion = subject.is("java");
 			/*
 			 * Maven metadata exposes the current non-snapshot Spring Boot release through
 			 * its <release> element.
 			 */
-			boolean springBootQuestion = Pattern.compile("(?i)\\bspring\\s*boot\\b").matcher(question).find();
+			boolean springBootQuestion = subject.is("spring-boot");
 			boolean springBootMetadataUrl = normalizedRequestedUrl.contains("repo.maven.apache.org/maven2/" + "org/springframework/boot/" + "spring-boot/maven-metadata.xml")
 					|| normalizedFetchedUrl.contains("repo.maven.apache.org/maven2/" + "org/springframework/boot/" + "spring-boot/maven-metadata.xml");
 			if (springBootQuestion && springBootMetadataUrl && Pattern.compile("(?is)<release>\\s*\\d+(?:\\.\\d+){1,3}\\s*</release>").matcher(raw).find()) {
@@ -2928,8 +2909,9 @@ public final class AgentLoop {
 			Pattern versionPattern = Pattern.compile("(?i)(?<![\\p{L}\\p{N}])" + "(?:[a-z]{1,20}\\s*)?" + "\\d{1,4}(?:\\.\\d+){0,3}" + "(?![\\p{L}\\p{N}])");
 			Pattern currentnessPattern = Pattern.compile("(?i)\\b(?:latest|current|newest|stable|most recent|" + "supported|ratified|approved)\\b");
 			Pattern releasePattern = Pattern.compile("(?i)\\b(?:version|release|standard|revision|edition|" + "build|lts|long term support|feature release)\\b");
-			Pattern javaTerminology = Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b");
-			boolean cLanguageQuestion = topicTokens.size() == 1 && topicTokens.get(0).equals("c");
+			Pattern productTerminology = subject.isKnown() ? subject.profile().subjectPattern() : null;
+			boolean cLanguageQuestion = subject.is("c") || (topicTokens.size() == 1 && topicTokens.get(0).equals("c"));
+			List<String> subjectTokens = subject.isKnown() || subject.productTokens().isEmpty() ? topicTokens : subject.productTokens();
 			for (String clause : clauses) {
 				if (clause.isBlank()) {
 					continue;
@@ -2937,15 +2919,16 @@ public final class AgentLoop {
 				String normalizedClause = clause.replaceAll("[^\\p{L}\\p{N}]+", " ").replaceAll("\\s+", " ").trim();
 				boolean topicPresent;
 				/*
-				 * Java, JDK, and JRE are equivalent topic identifiers for this relevance check.
-				 * Crucially, this result is not overwritten later.
+				 * A registered product is recognised by all of its names (Java = JDK = JRE).
+				 * Otherwise the subject's own words must appear, not any word of the question
+				 * ("pandas latest version python" needs "pandas").
 				 */
-				if (javaQuestion) {
-					topicPresent = javaTerminology.matcher(normalizedClause).find();
-				} else if (cLanguageQuestion) {
+				if (cLanguageQuestion) {
 					topicPresent = containsCStandardEvidence(clause);
+				} else if (productTerminology != null) {
+					topicPresent = productTerminology.matcher(VersionProfiles.normalizeQuestion(clause)).find();
 				} else {
-					topicPresent = topicTokens.stream().anyMatch(token -> Pattern.compile("(?i)(?<![\\p{L}\\p{N}])" + Pattern.quote(token) + "(?![\\p{L}\\p{N}])").matcher(normalizedClause).find());
+					topicPresent = subjectTokens.stream().anyMatch(token -> Pattern.compile("(?i)(?<![\\p{L}\\p{N}])" + Pattern.quote(token) + "(?![\\p{L}\\p{N}])").matcher(normalizedClause).find());
 				}
 				if (!topicPresent || !currentnessPattern.matcher(clause).find() || !releasePattern.matcher(clause).find()) {
 					continue;
@@ -2964,45 +2947,13 @@ public final class AgentLoop {
 			return false;
 		}
 
+		/** Release/download page on one of the question's product's own version sources. */
 		private static boolean isOfficialReleasePage(String question, String value) {
 			if (value == null || value.isBlank()) {
 				return false;
 			}
-			try {
-				URI uri = URI.create(value);
-				String host = Objects.requireNonNullElse(uri.getHost(), "").toLowerCase(Locale.ROOT);
-				String path = Objects.requireNonNullElse(uri.getPath(), "").toLowerCase(Locale.ROOT);
-				if (!"https".equalsIgnoreCase(uri.getScheme())) {
-					return false;
-				}
-				if (Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(question).find()) {
-					return (host.equals("oracle.com") || host.endsWith(".oracle.com") || host.equals("openjdk.org") || host.endsWith(".openjdk.org") || host.equals("jdk.java.net")
-							|| host.endsWith(".jdk.java.net")) && (path.contains("download") || path.contains("release") || host.contains("jdk.java.net"));
-				}
-				if (question.contains("python")) {
-					return (host.equals("python.org") || host.endsWith(".python.org")) && path.startsWith("/downloads");
-				}
-				if (Pattern.compile("(?i)\\bspring\\s*boot\\b").matcher(question).find()) {
-					return (host.equals("spring.io") || host.endsWith(".spring.io") || host.equals("repo.maven.apache.org"))
-							&& (path.contains("release") || path.contains("/blog/") || path.contains("maven-metadata.xml"));
-				}
-				if (question.contains("windows")) {
-					return (host.equals("microsoft.com") || host.endsWith(".microsoft.com") || host.equals("windows.com") || host.endsWith(".windows.com")) && path.contains("windows");
-				}
-				if (question.contains("android")) {
-					return (host.equals("android.com") || host.endsWith(".android.com") || host.equals("developer.android.com")) && (path.contains("version") || path.contains("release"));
-				}
-				if (question.contains("node")) {
-					return (host.equals("nodejs.org") || host.endsWith(".nodejs.org")) && (path.contains("download") || path.contains("release"));
-				}
-				if (question.contains("ollama")) {
-					return (host.equals("ollama.com") || host.endsWith(".ollama.com") || host.equals("docs.ollama.com"))
-							&& (path.contains("download") || path.contains("release") || path.contains("version"));
-				}
-				return false;
-			} catch (RuntimeException exception) {
-				return false;
-			}
+			VersionSubject subject = VersionProfiles.detect(question);
+			return subject.isKnown() && subject.profile().isReleasePage(value);
 		}
 
 		private void record(ToolCall call, ToolResult result, String resultCount) {
@@ -3230,32 +3181,15 @@ public final class AgentLoop {
 
 		private static Set<String> officialHostsFor(String question) {
 			String lower = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
-			if (lower.contains("ollama")) {
-				return Set.of("docs.ollama.com", "ollama.com");
-			}
 			if (lower.contains("fifa") || lower.contains("fifas") || lower.contains("world cup")) {
 				return Set.of("fifa.com");
 			}
-			if (lower.matches("(?s).*\\bspring\\s*boot\\b.*") || lower.contains("spring framework")) {
-				return Set.of("docs.spring.io", "spring.io", "repo.maven.apache.org");
-			}
-			if (lower.matches("(?s).*\\b(?:java|jdk|jre)\\b.*")) {
-				return Set.of("docs.oracle.com", "dev.java", "oracle.com", "jdk.java.net", "openjdk.org");
-			}
-			if (lower.contains("maven")) {
-				return Set.of("maven.apache.org", "apache.org");
+			Optional<VersionProfile> product = VersionProfiles.mentioned(question);
+			if (product.isPresent()) {
+				return product.get().officialHosts();
 			}
 			if (lower.contains("github")) {
 				return Set.of("docs.github.com", "github.com");
-			}
-			if (lower.contains("python")) {
-				return Set.of("docs.python.org", "python.org");
-			}
-			if (lower.contains("kubernetes")) {
-				return Set.of("kubernetes.io");
-			}
-			if (lower.contains("docker")) {
-				return Set.of("docs.docker.com", "docker.com");
 			}
 			return Set.of();
 		}
@@ -3590,7 +3524,7 @@ public final class AgentLoop {
 				continue;
 			}
 			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
-			if (Pattern.compile("(?i)\\b(?:java|jdk|jre)\\b").matcher(Objects.requireNonNullElse(question, "")).find() && isVersionScopedJavaUrl(url)) {
+			if (isVersionScopedFor(question, url)) {
 				continue;
 			}
 			String version = GenericVersionEvidenceExtractor.extract(question, source);

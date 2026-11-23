@@ -17,6 +17,9 @@ import java.util.regex.Pattern;
 
 import com.java.ai.cli.model.Message;
 import com.java.ai.cli.model.MessageRole;
+import com.java.ai.cli.version.VersionProfile;
+import com.java.ai.cli.version.VersionProfiles;
+import com.java.ai.cli.version.VersionSubject;
 
 /**
  * Deterministic evidence guard for researched birth-date and current-version
@@ -291,6 +294,16 @@ public final class ResearchAnswerGuard {
 		return null;
 	}
 
+	/**
+	 * Verifies a current-version answer against this turn's fetched pages.
+	 *
+	 * <p>
+	 * Which product the question is about is decided once, by
+	 * {@link VersionProfiles#detect(String)}, from the subject phrase of the
+	 * question. A registered product (see {@code version-profiles.json}) must be
+	 * proved by one of its own version sources; any other product goes through
+	 * {@link #guardGenericCurrentVersion}.
+	 */
 	private static String guardCurrentVersion(String question, String answer, List<Message> history) {
 		String sources = sourceSection(answer);
 
@@ -298,103 +311,98 @@ public final class ResearchAnswerGuard {
 			return answer;
 		}
 
-		VersionTopic topic = identifyVersionTopic(question);
-
-		if (topic == VersionTopic.UNKNOWN) {
-			/*
-			 * Do not reject every product outside the small built-in topic list. For other
-			 * software, require an explicit current-version statement in the fetched page
-			 * and the same version in the answer.
-			 */
-			String claimedVersion = GenericVersionEvidenceExtractor.extract(question, answer);
-			if (claimedVersion == null || !hasGenericCurrentVersionEvidence(question, claimedVersion, history)) {
-				return versionFailure(sources);
-			}
-
-			return answer;
+		VersionSubject subject = VersionProfiles.detect(question);
+		if (!subject.isKnown()) {
+			return guardGenericCurrentVersion(question, answer, history, subject, sources);
 		}
 
-		if (topic == null) {
-			if (!hasAnyVersionEvidence(question, answer, history)) {
-				return versionFailure(sources);
-			}
-			return answer;
-		}
-
-		String claimedVersion = extractClaimedVersion(answer, topic);
-
-		if (claimedVersion == null) {
+		VersionProfile profile = subject.profile();
+		String claimedVersion = profile.claimedVersion(answer);
+		if (claimedVersion == null || !hasVerifiedCurrentVersionEvidence(profile, claimedVersion, history)) {
 			return versionFailure(sources);
 		}
-
-		if (!hasVerifiedCurrentVersionEvidence(question, topic, claimedVersion, history)) {
-			return versionFailure(sources);
-		}
-
 		return answer;
 	}
 
-	private static boolean hasGenericCurrentVersionEvidence(String question, String claimedVersion, List<Message> history) {
+	/**
+	 * Products without a profile. The claimed version must be stated as the
+	 * current/latest release on a fetched page that is not version-scoped, and
+	 * that evidence must come either from a source that plausibly belongs to the
+	 * product (its own domain, GitHub repository or package-registry page) or
+	 * from at least two independent sites that agree.
+	 *
+	 * <p>
+	 * Before, any single fetched page with a matching sentence was enough, so a
+	 * stale third-party blog post could "prove" a version.
+	 */
+	private static String guardGenericCurrentVersion(String question, String answer, List<Message> history, VersionSubject subject, String sources) {
+		String claimedVersion = GenericVersionEvidenceExtractor.extract(question, answer);
+		if (claimedVersion == null) {
+			return versionFailure(sources);
+		}
+		Set<String> agreeingDomains = new java.util.LinkedHashSet<>();
+		boolean officialAgreement = false;
 		for (Message message : history) {
 			if (message.role() != MessageRole.TOOL) {
 				continue;
 			}
-
 			String content = Objects.requireNonNullElse(message.content(), "");
 			if (!isSuccessfulFetchedPage(content)) {
 				continue;
 			}
-
-			String sourceVersion = GenericVersionEvidenceExtractor.extract(question, content);
-			if (sourceVersion != null && normalizeVersionToken(sourceVersion).equals(normalizeVersionToken(claimedVersion))) {
-				return true;
+			String url = extractUrl(content);
+			if (VersionProfiles.isVersionScopedUrl(url)) {
+				continue;
 			}
+			String sourceVersion = GenericVersionEvidenceExtractor.extract(question, content);
+			if (sourceVersion == null || !normalizeVersionToken(sourceVersion).equals(normalizeVersionToken(claimedVersion))) {
+				continue;
+			}
+			agreeingDomains.add(VersionProfiles.registrableDomain(url));
+			officialAgreement |= VersionProfiles.isPlausiblyOfficial(url, subject);
 		}
-
-		return false;
+		return officialAgreement || agreeingDomains.size() >= 2 ? answer : versionFailure(sources);
 	}
 
 	private static String normalizeVersionToken(String version) {
 		return Objects.requireNonNullElse(version, "").trim().replaceFirst("(?i)^v(?=\\d)", "");
 	}
 
-	private static boolean hasVerifiedCurrentVersionEvidence(String question, VersionTopic topic, String claimedVersion, List<Message> history) {
+	private static boolean hasVerifiedCurrentVersionEvidence(VersionProfile profile, String claimedVersion, List<Message> history) {
 		for (Message message : history) {
 			if (message.role() != MessageRole.TOOL) {
 				continue;
 			}
-
 			String content = Objects.requireNonNullElse(message.content(), "");
 			if (!isSuccessfulFetchedPage(content)) {
 				continue;
 			}
-
-			String fetchedUrl = extractUrl(content);
-			if (!isOfficialVersionUrl(topic, fetchedUrl)) {
-				continue;
-			}
-
-			if (containsExplicitCurrentStableClaim(topic, claimedVersion, content)) {
+			if (profile.isVersionSource(extractUrl(content)) && containsExplicitCurrentStableClaim(profile, claimedVersion, content)) {
 				return true;
 			}
 		}
-
 		return false;
 	}
 
-	private static boolean containsExplicitCurrentStableClaim(VersionTopic topic, String version, String content) {
+	private static final Pattern CURRENT_CLAIM = Pattern.compile("(?i)\\b(?:latest|current|newest|most recent|stable|supported|generally available|general availability|production release)\\b");
+	/*
+	 * Phrases that mark a stable (non-preview) release. The product-flavoured ones
+	 * ("current feature release" on JDK pages, "download the latest version" on
+	 * python.org, "latest published ... standard" for language standards) are
+	 * harmless for every product, so they are not keyed by product.
+	 */
+	private static final Pattern STABLE_CLAIM = Pattern.compile("(?i)\\b(?:stable|general availability|generally available|GA|production release|latest release|current release"
+			+ "|current feature release|download the latest version|latest python(?:\\s+\\d+)?\\s+release|latest\\s+(?:published\\s+)?(?:[\\w-]+\\s+){0,3}(?:standard|revision))\\b");
+
+	private static boolean containsExplicitCurrentStableClaim(VersionProfile profile, String version, String content) {
 		String text = Objects.requireNonNullElse(content, "");
 		String sourceUrl = extractUrl(text);
 
-		if (topic == VersionTopic.SPRING_BOOT && isSpringBootMavenMetadataUrl(sourceUrl)) {
-			/*
-			 * Maven Central's <release> field identifies the latest non-snapshot artifact
-			 * release.
-			 */
+		if (profile.is("spring-boot") && isSpringBootMavenMetadataUrl(sourceUrl)) {
+			/* Maven Central's <release> field is the latest non-snapshot release. */
 			return Pattern.compile("(?is)<release>\\s*" + Pattern.quote(version) + "\\s*</release>").matcher(text).find();
 		}
-
-		if (topic == VersionTopic.SPRING_BOOT && AgentLoop.isSpringBootProjectPage(sourceUrl)) {
+		if (profile.is("spring-boot") && AgentLoop.isSpringBootProjectPage(sourceUrl)) {
 			Matcher currentGa = AgentLoop.SPRING_CURRENT_GA.matcher(text);
 			while (currentGa.find()) {
 				if (currentGa.group(1).equals(version)) {
@@ -402,176 +410,34 @@ public final class ResearchAnswerGuard {
 				}
 			}
 		}
-		if (topic == VersionTopic.JAVA && AgentLoop.isVersionScopedJavaUrl(sourceUrl)) {
-			/* A page about one feature line cannot prove the newest Java release. */
+		if (profile.isVersionScoped(sourceUrl)) {
+			/* A page about one release line cannot prove the newest release overall. */
 			return false;
 		}
-		Pattern productPattern = switch (topic) {
-		case JAVA -> Pattern.compile("(?i)\\b(?:JDK|Java(?:\\s+SE)?)\\s*" + "(?:version\\s*)?" + Pattern.quote(version) + "\\b|\\b" + Pattern.quote(version) + "\\b[^\\r\\n]{0,80}\\b(?:JDK|Java)\\b");
-		case PYTHON -> Pattern.compile("(?i)\\bPython\\s+(?:version\\s*)?" + Pattern.quote(version) + "\\b");
-		case ANDROID -> Pattern.compile("(?i)\\bAndroid\\s+(?:version\\s*)?" + Pattern.quote(version) + "\\b");
-		case WINDOWS -> Pattern.compile("(?i)\\bWindows(?:\\s+11)?[^\\r\\n]{0,40}\\b" + Pattern.quote(version) + "\\b|\\b" + Pattern.quote(version) + "\\b[^\\r\\n]{0,40}\\bWindows\\b");
-		case SPRING_BOOT -> Pattern.compile("(?i)\\bSpring\\s*Boot\\s+(?:version\\s*)?" + Pattern.quote(version) + "\\b");
-		case NODE -> Pattern.compile("(?i)\\bNode(?:\\.js)?\\s+(?:v)?" + Pattern.quote(version) + "\\b");
-		case OLLAMA -> Pattern.compile("(?i)\\bOllama\\s+(?:version\\s*)?" + Pattern.quote(version) + "\\b");
-		case UNKNOWN -> Pattern.compile("(?!)");
-		};
+		String product = Objects.requireNonNullElse(profile.evidenceProduct(), Pattern.quote(profile.displayName()));
+		String quoted = Pattern.quote(version);
+		Pattern productPattern = Pattern.compile("(?i)\\b(?:" + product + ")\\b[^\\r\\n.!?]{0,40}?(?<![\\p{L}\\p{N}.])v?" + quoted + "(?![\\p{L}\\p{N}]|\\.\\d)" + "|(?<![\\p{L}\\p{N}.])" + quoted
+				+ "(?![\\p{L}\\p{N}]|\\.\\d)[^\\r\\n]{0,80}\\b(?:" + product + ")\\b");
 
 		Matcher mention = productPattern.matcher(text);
-
 		while (mention.find()) {
 			int from = Math.max(0, mention.start() - 140);
 			int to = Math.min(text.length(), mention.end() + 140);
-			String window = text.substring(from, to).toLowerCase(Locale.ROOT);
-
-			int nearFrom = Math.max(0, mention.start() - 18);
-			int nearTo = Math.min(text.length(), mention.end() + 18);
-			String mentionContext = text.substring(nearFrom, nearTo).toLowerCase(Locale.ROOT);
-
+			String window = text.substring(from, to);
+			String mentionContext = text.substring(Math.max(0, mention.start() - 18), Math.min(text.length(), mention.end() + 18)).toLowerCase(Locale.ROOT);
 			if (isPreviewOrEarlyAccessClause(mentionContext)) {
 				continue;
 			}
-			boolean currentClaim = Pattern.compile("(?i)\\b(?:latest|current|newest|most recent|stable|" + "supported|generally available|general availability|production release)\\b").matcher(window)
-					.find();
-			boolean stableClaim = Pattern.compile("(?i)\\b(?:stable|general availability|generally available|" + "GA|production release|latest python \\d+ release|latest release|current release)\\b")
-					.matcher(window).find();
-			if (topic == VersionTopic.JAVA && Pattern.compile("(?i)\\bcurrent feature release\\b").matcher(window).find()) {
-				stableClaim = true;
-			}
-			if (topic == VersionTopic.PYTHON && Pattern.compile("(?i)\\blatest python(?:\\s+\\d+)?\\s+release\\b|\\bdownload the latest version\\b").matcher(window).find()) {
-				stableClaim = true;
-			}
-
-			if (currentClaim && stableClaim) {
+			if (CURRENT_CLAIM.matcher(window).find() && STABLE_CLAIM.matcher(window).find()) {
 				return true;
 			}
 		}
-
 		return false;
-	}
-
-	private static boolean containsTopicVersion(String clause, VersionTopic topic, String version) {
-		String quotedVersion = Pattern.quote(version);
-
-		String productPattern = switch (topic) {
-		case JAVA -> "(?:JDK|Java(?:\\s+SE)?)";
-		case PYTHON -> "Python";
-		case ANDROID -> "Android";
-		case WINDOWS -> "Windows(?:\\s+11)?";
-		case SPRING_BOOT -> "Spring\\s*Boot";
-		case NODE -> "Node(?:\\.js|\\s+JS)?";
-		case OLLAMA -> "Ollama";
-		case UNKNOWN -> "";
-		};
-
-		if (productPattern.isEmpty()) {
-			return false;
-		}
-		Pattern pattern = Pattern.compile("(?i)\\b" + productPattern + "\\s*(?:version\\s*)?" + quotedVersion + "\\b|\\b" + quotedVersion + "\\b[^.!?]{0,80}\\b" + productPattern + "\\b");
-		return pattern.matcher(clause).find();
 	}
 
 	private static boolean isPreviewOrEarlyAccessClause(String clause) {
 		return Pattern.compile("(?i)\\b(?:early access|\\bEA\\b|preview|pre-release|prerelease|alpha|beta|" + "release candidate|\\bRC\\b|nightly|snapshot|dev build|developer preview)\\b")
 				.matcher(clause).find();
-	}
-
-	private static boolean isOfficialVersionUrl(VersionTopic topic, String value) {
-		try {
-			URI uri = URI.create(value);
-			String host = Objects.requireNonNullElse(uri.getHost(), "").toLowerCase(Locale.ROOT);
-			String path = Objects.requireNonNullElse(uri.getPath(), "").toLowerCase(Locale.ROOT);
-
-			if (!"https".equalsIgnoreCase(uri.getScheme())) {
-				return false;
-			}
-
-			return switch (topic) {
-			case JAVA ->
-				host.equals("oracle.com") || host.endsWith(".oracle.com") || host.equals("openjdk.org") || host.endsWith(".openjdk.org") || host.equals("jdk.java.net") || host.endsWith(".jdk.java.net");
-			case PYTHON -> (host.equals("python.org") || host.endsWith(".python.org")) && path.startsWith("/downloads");
-			case ANDROID -> host.equals("android.com") || host.endsWith(".android.com") || host.equals("developer.android.com");
-			case WINDOWS -> host.equals("microsoft.com") || host.endsWith(".microsoft.com") || host.equals("windows.com") || host.endsWith(".windows.com");
-			case SPRING_BOOT -> host.equals("spring.io") || host.endsWith(".spring.io") || host.equals("repo.maven.apache.org");
-			case NODE -> host.equals("nodejs.org") || host.endsWith(".nodejs.org");
-			case OLLAMA -> host.equals("ollama.com") || host.endsWith(".ollama.com") || (host.equals("github.com") && path.startsWith("/ollama/"));
-			case UNKNOWN -> false;
-			};
-
-		} catch (RuntimeException exception) {
-			return false;
-		}
-	}
-
-	private static VersionTopic identifyVersionTopic(String question) {
-		String q = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
-
-		if (Pattern.compile("\\b(?:java|jdk|jre)\\b").matcher(q).find()) {
-			return VersionTopic.JAVA;
-		}
-		if (q.contains("python")) {
-			return VersionTopic.PYTHON;
-		}
-		if (q.contains("android")) {
-			return VersionTopic.ANDROID;
-		}
-		if (q.contains("windows")) {
-			return VersionTopic.WINDOWS;
-		}
-		if (Pattern.compile("\\bspring\\s*boot\\b|\\bspringboot\\b").matcher(q).find()) {
-			return VersionTopic.SPRING_BOOT;
-		}
-		if (Pattern.compile("\\bnode(?:\\.js|\\s+js)?\\b").matcher(q).find()) {
-			return VersionTopic.NODE;
-		}
-		if (q.contains("ollama")) {
-			return VersionTopic.OLLAMA;
-		}
-
-		return VersionTopic.UNKNOWN;
-	}
-
-	private static String extractClaimedVersion(String answer, VersionTopic topic) {
-		String text = Objects.requireNonNullElse(answer, "");
-
-		Pattern pattern = switch (topic) {
-		case JAVA -> Pattern.compile("(?i)\\b(?:JDK|Java(?:\\s+SE)?)\\s*(?:version\\s*)?(\\d{1,2}(?:\\.\\d+)*)\\b");
-		case PYTHON -> Pattern.compile("(?i)\\bPython\\s+(\\d+\\.\\d+\\.\\d+)\\b");
-		case ANDROID -> Pattern.compile("(?i)\\bAndroid\\s+(\\d{1,2})\\b");
-		case WINDOWS -> Pattern.compile("(?i)\\bWindows\\s+11\\b[^\\n.!?]{0,50}?\\b(?:version\\s*)?(\\d{2}H[12]|\\d{4})\\b" + "|\\bWindows\\s+11\\s+version\\s+(\\d{2}H[12]|\\d{4})\\b");
-		case SPRING_BOOT -> Pattern.compile("(?i)\\bSpring\\s*Boot\\s+(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b");
-		case NODE -> Pattern.compile("(?i)\\bNode(?:\\.js)?\\s+(?:v)?(\\d+\\.\\d+\\.\\d+)\\b");
-		case OLLAMA -> Pattern.compile("(?i)\\bOllama\\s+(?:version\\s*)?(\\d+\\.\\d+\\.\\d+)\\b");
-		case UNKNOWN -> Pattern.compile("(?i)\\bversion\\s+(\\d+(?:\\.\\d+){0,3})\\b");
-		};
-
-		Matcher matcher = pattern.matcher(text);
-
-		if (!matcher.find()) {
-			return null;
-		}
-
-		for (int i = 1; i <= matcher.groupCount(); i++) {
-			if (matcher.group(i) != null) {
-				return matcher.group(i);
-			}
-		}
-
-		return null;
-	}
-
-	private static boolean hasAnyVersionEvidence(String question, String answer, List<Message> history) {
-		if (!Pattern.compile("\\b\\d+(?:\\.\\d+){0,3}\\b").matcher(Objects.requireNonNullElse(answer, "")).find()) {
-			return false;
-		}
-
-		for (Message message : history) {
-			if (message.role() == MessageRole.TOOL && isSuccessfulFetchedPage(Objects.requireNonNullElse(message.content(), ""))) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	private static String versionFailure(String sources) {
@@ -616,9 +482,5 @@ public final class ResearchAnswerGuard {
 		String marker = AgentLoop.APP_SOURCES_HEADER;
 		int index = Objects.requireNonNullElse(answer, "").indexOf(marker);
 		return index < 0 ? "" : "\n\n" + answer.substring(index).trim();
-	}
-
-	private enum VersionTopic {
-		JAVA, PYTHON, ANDROID, WINDOWS, SPRING_BOOT, NODE, OLLAMA, UNKNOWN
 	}
 }

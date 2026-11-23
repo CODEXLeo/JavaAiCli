@@ -1,0 +1,361 @@
+{
+  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version.",
+  "profiles": [
+    {
+      "id": "java",
+      "name": "Java",
+      "subject": "\\b(?:java|jdk|jre|openjdk)\\b",
+      "extraSubjectWords": [
+        "oracle",
+        "se",
+        "temurin",
+        "adoptium"
+      ],
+      "answerVersion": "\\b(?:JDK|Java(?:\\s+SE)?)\\s*(?:version\\s*)?(\\d{1,2}(?:\\.\\d+)*)\\b",
+      "evidenceProduct": "(?:jdk|java(?:\\s+se)?)",
+      "versionSources": [
+        "oracle.com",
+        "openjdk.org",
+        "jdk.java.net"
+      ],
+      "docsHosts": [
+        "docs.oracle.com",
+        "dev.java"
+      ],
+      "releaseUrlHints": [
+        "download",
+        "release",
+        "jdk.java.net"
+      ],
+      "rejectUrlHints": [
+        "/archive",
+        "javadoc",
+        "/api/",
+        "early-access",
+        "early_access",
+        "/tutorial"
+      ],
+      "scopedUrls": [
+        "^https?://(?:[^/]+\\.)?jdk\\.java\\.net/\\d{1,2}(?:/|$)",
+        "/projects/jdk/\\d{1,2}(?:/|$)",
+        "/jdk\\d{1,2}(?:u\\d+)?[-/]"
+      ]
+    },
+    {
+      "id": "spring-boot",
+      "name": "Spring Boot",
+      "subject": "\\bspring\\s*boot\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\bSpring\\s*Boot\\s+(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "spring\\s*boot",
+      "versionSources": [
+        "spring.io",
+        "repo.maven.apache.org/maven2/org/springframework/boot/",
+        "github.com/spring-projects/spring-boot/"
+      ],
+      "docsHosts": [
+        "docs.spring.io"
+      ],
+      "releaseUrlHints": [
+        "release",
+        "maven-metadata.xml",
+        "/blog/",
+        "/projects/spring-boot"
+      ],
+      "rejectUrlHints": [
+        "://start.spring.io"
+      ],
+      "scopedUrls": []
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "subject": "\\b(?:python|cpython)\\b",
+      "extraSubjectWords": [
+        "3"
+      ],
+      "answerVersion": "\\bPython\\s+(\\d+\\.\\d+\\.\\d+)\\b",
+      "evidenceProduct": "python",
+      "versionSources": [
+        "python.org/downloads"
+      ],
+      "docsHosts": [
+        "docs.python.org",
+        "python.org"
+      ],
+      "releaseUrlHints": [
+        "download",
+        "release"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "android",
+      "name": "Android",
+      "subject": "\\bandroid\\b",
+      "extraSubjectWords": [
+        "google"
+      ],
+      "answerVersion": "\\bAndroid\\s+(\\d{1,2})\\b",
+      "evidenceProduct": "android",
+      "versionSources": [
+        "android.com",
+        "developer.android.com",
+        "source.android.com"
+      ],
+      "docsHosts": [],
+      "releaseUrlHints": [
+        "about/versions",
+        "releases",
+        "version",
+        "sdk"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "windows",
+      "name": "Windows",
+      "subject": "\\bwindows\\b",
+      "extraSubjectWords": [
+        "microsoft",
+        "11",
+        "10"
+      ],
+      "answerVersion": "\\bWindows\\s+11\\b[^\\n.!?]{0,50}?\\b(?:version\\s*)?(\\d{2}H[12]|\\d{4})\\b|\\bWindows\\s+11\\s+version\\s+(\\d{2}H[12]|\\d{4})\\b",
+      "evidenceProduct": "windows(?:\\s+11)?",
+      "versionSources": [
+        "microsoft.com",
+        "windows.com"
+      ],
+      "docsHosts": [
+        "learn.microsoft.com"
+      ],
+      "releaseUrlHints": [
+        "windows",
+        "software-download",
+        "release-health"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "node",
+      "name": "Node.js",
+      "subject": "\\bnode(?:\\.js)?\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\bNode(?:\\.js)?\\s+(?:v)?(\\d+\\.\\d+\\.\\d+)\\b",
+      "evidenceProduct": "node(?:\\.js|\\s+js)?",
+      "versionSources": [
+        "nodejs.org",
+        "github.com/nodejs/node/"
+      ],
+      "docsHosts": [],
+      "releaseUrlHints": [
+        "download",
+        "release"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama",
+      "subject": "\\bollama\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\bOllama\\s+(?:version\\s*)?v?(\\d+\\.\\d+\\.\\d+)\\b",
+      "evidenceProduct": "ollama",
+      "versionSources": [
+        "ollama.com",
+        "github.com/ollama/ollama/"
+      ],
+      "docsHosts": [
+        "docs.ollama.com"
+      ],
+      "releaseUrlHints": [
+        "download",
+        "release",
+        "version"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "maven",
+      "name": "Apache Maven",
+      "subject": "\\b(?:apache\\s+)?maven\\b",
+      "extraSubjectWords": [
+        "apache"
+      ],
+      "answerVersion": "\\b(?:Apache\\s+)?Maven\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "maven",
+      "versionSources": [
+        "maven.apache.org",
+        "repo.maven.apache.org/maven2/org/apache/maven/"
+      ],
+      "docsHosts": [
+        "apache.org"
+      ],
+      "releaseUrlHints": [
+        "download",
+        "release",
+        "maven-metadata.xml",
+        "history"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "gradle",
+      "name": "Gradle",
+      "subject": "\\bgradle\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\bGradle\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "gradle",
+      "versionSources": [
+        "gradle.org",
+        "github.com/gradle/gradle/"
+      ],
+      "docsHosts": [
+        "docs.gradle.org"
+      ],
+      "releaseUrlHints": [
+        "release",
+        "install",
+        "/current/"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "kotlin",
+      "name": "Kotlin",
+      "subject": "\\bkotlin\\b",
+      "extraSubjectWords": [
+        "jetbrains"
+      ],
+      "answerVersion": "\\bKotlin\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "kotlin",
+      "versionSources": [
+        "kotlinlang.org",
+        "github.com/jetbrains/kotlin/"
+      ],
+      "docsHosts": [],
+      "releaseUrlHints": [
+        "release",
+        "whatsnew"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "rust",
+      "name": "Rust",
+      "subject": "\\brust(?:lang|c)?\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\bRust\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "rust",
+      "versionSources": [
+        "rust-lang.org",
+        "github.com/rust-lang/rust/"
+      ],
+      "docsHosts": [
+        "doc.rust-lang.org"
+      ],
+      "releaseUrlHints": [
+        "release",
+        "blog"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "subject": "\\bgo(?:lang)?\\b",
+      "extraSubjectWords": [
+        "google"
+      ],
+      "answerVersion": "\\b(?:Go|Golang)\\s*(?:version\\s*)?(?:go)?(\\d+\\.\\d+(?:\\.\\d+)?)\\b",
+      "evidenceProduct": "go(?:lang)?",
+      "versionSources": [
+        "go.dev",
+        "golang.org"
+      ],
+      "docsHosts": [
+        "pkg.go.dev"
+      ],
+      "releaseUrlHints": [
+        "doc/devel/release",
+        "dl",
+        "release"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "docker",
+      "name": "Docker",
+      "subject": "\\bdocker(?:\\s+engine)?\\b",
+      "extraSubjectWords": [
+        "engine"
+      ],
+      "answerVersion": "\\bDocker(?:\\s+Engine)?\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "docker(?:\\s+engine)?",
+      "versionSources": [
+        "docker.com",
+        "github.com/moby/moby/",
+        "github.com/docker/"
+      ],
+      "docsHosts": [
+        "docs.docker.com"
+      ],
+      "releaseUrlHints": [
+        "release"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes",
+      "subject": "\\b(?:kubernetes|k8s)\\b",
+      "extraSubjectWords": [],
+      "answerVersion": "\\b(?:Kubernetes|k8s)\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\b",
+      "evidenceProduct": "(?:kubernetes|k8s)",
+      "versionSources": [
+        "kubernetes.io",
+        "github.com/kubernetes/kubernetes/"
+      ],
+      "docsHosts": [],
+      "releaseUrlHints": [
+        "release"
+      ],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    },
+    {
+      "id": "c",
+      "name": "C (ISO/IEC 9899)",
+      "subject": "(?<![\\p{L}\\p{N}+#])c(?![\\p{L}\\p{N}+#])",
+      "extraSubjectWords": [
+        "iso",
+        "standard",
+        "wg14",
+        "9899"
+      ],
+      "answerVersion": "\\b(C\\s?(?:89|90|95|99|11|17|18|23|2y))\\b",
+      "evidenceProduct": "c(?:\\s+(?:programming\\s+)?language)?",
+      "versionSources": [
+        "open-std.org",
+        "iso.org",
+        "cppreference.com"
+      ],
+      "docsHosts": [],
+      "releaseUrlHints": [],
+      "rejectUrlHints": [],
+      "scopedUrls": []
+    }
+  ]
+}

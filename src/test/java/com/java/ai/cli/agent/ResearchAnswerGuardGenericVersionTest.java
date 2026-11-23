@@ -17,8 +17,9 @@ class ResearchAnswerGuardGenericVersionTest {
 
 	@Test
 	void acceptsAnUnknownProductOnlyWhenFetchedTextExplicitlyIdentifiesItsCurrentRelease() {
+		// PostgreSQL has no registry profile; its own domain counts as official.
 		String fetchedPage = """
-				URL: https://example.org/postgresql-releases
+				URL: https://www.postgresql.org/support/versioning/
 				HTTP status: 200
 				Content-Type: text/html
 				Title: PostgreSQL release information
@@ -30,6 +31,33 @@ class ResearchAnswerGuardGenericVersionTest {
 
 		assertTrue(guarded.contains("18.1"));
 		assertFalse(guarded.contains("couldn't verify the requested latest/current version"));
+	}
+
+	@Test
+	void rejectsASingleThirdPartyPageForAnUnknownProduct() {
+		String fetchedPage = page("https://example.org/postgresql-releases", "PostgreSQL 18.1 is the latest stable release.");
+		String guarded = ResearchAnswerGuard.guard("What is the latest PostgreSQL version?", "The latest stable PostgreSQL version is 18.1.", List.of(Message.tool(fetchedPage)));
+		assertTrue(guarded.contains("couldn't verify the requested latest/current version"), guarded);
+	}
+
+	@Test
+	void acceptsTwoIndependentThirdPartyPagesThatAgree() {
+		List<Message> history = List.of(Message.tool(page("https://example.org/postgresql-releases", "PostgreSQL 18.1 is the latest stable release.")),
+				Message.tool(page("https://news.example.net/db/postgres", "PostgreSQL 18.1 is the latest stable release of the database.")));
+		String guarded = ResearchAnswerGuard.guard("What is the latest PostgreSQL version?", "The latest stable PostgreSQL version is 18.1.", history);
+		assertFalse(guarded.contains("couldn't verify the requested latest/current version"), guarded);
+	}
+
+	@Test
+	void twoPagesOnTheSameSiteAreNotIndependent() {
+		List<Message> history = List.of(Message.tool(page("https://example.org/postgresql-releases", "PostgreSQL 18.1 is the latest stable release.")),
+				Message.tool(page("https://blog.example.org/postgres", "PostgreSQL 18.1 is the latest stable release.")));
+		String guarded = ResearchAnswerGuard.guard("What is the latest PostgreSQL version?", "The latest stable PostgreSQL version is 18.1.", history);
+		assertTrue(guarded.contains("couldn't verify the requested latest/current version"), guarded);
+	}
+
+	private static String page(String url, String body) {
+		return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: PostgreSQL\n\n" + body + "\n";
 	}
 
 	@Test

@@ -126,13 +126,14 @@ public final class GenericVersionEvidenceExtractor {
 	private static boolean mentionsRequestedProduct(String requestedProduct, String clause) {
 		String normalizedClause = normalize(clause);
 		/*
-		 * Java, JDK, and JRE are closely related labels used interchangeably on
-		 * official Java release pages. A request for Java must therefore accept an
-		 * explicit JDK/JRE release statement in the same clause.
+		 * A registered product is named in several ways (Java/JDK/JRE, Kubernetes/k8s,
+		 * Go/golang, Node/Node.js). Its subject pattern in version-profiles.json lists
+		 * all of them, so any of the names in the clause counts.
 		 */
-		boolean javaFamilyRequested = Pattern.compile("(?i)(?<![\\p{L}\\p{N}])(?:java|jdk|jre)(?![\\p{L}\\p{N}])").matcher(requestedProduct).find();
-		if (javaFamilyRequested && Pattern.compile("(?i)(?<![\\p{L}\\p{N}])(?:java|jdk|jre)(?![\\p{L}\\p{N}])").matcher(normalizedClause).find()) {
-			return true;
+		for (com.java.ai.cli.version.VersionProfile profile : com.java.ai.cli.version.VersionProfiles.all()) {
+			if (profile.mentionedIn(requestedProduct) && profile.mentionedIn(clause)) {
+				return true;
+			}
 		}
 		List<String> tokens = new ArrayList<>();
 		for (String token : requestedProduct.split("\\s+")) {

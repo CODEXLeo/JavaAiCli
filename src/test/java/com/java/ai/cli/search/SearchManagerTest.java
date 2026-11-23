@@ -123,7 +123,7 @@ class SearchManagerTest {
 	}
 
 	@Test
-	void currentJavaVersionSearchRejectsArchiveAndGenericDownloadsWithoutReleaseEvidence() {
+	void currentJavaVersionSearchRejectsArchiveAndApiDocsAndRanksReleaseNotesFirst() {
 		SearchEngine bing = new FakeSearchEngine("bing",
 				request -> List.of(new SearchResult("Java SE Downloads Archive", "https://www.oracle.com/java/technologies/downloads/archive/", "Archived Java releases and previous JDK versions"),
 						new SearchResult("Java SE API Documentation", "https://docs.oracle.com/en/java/javase/25/docs/api/index.html", "Java SE API reference documentation"),
@@ -131,8 +131,12 @@ class SearchManagerTest {
 						new SearchResult("Java SE 27 Release Notes", "https://docs.oracle.com/en/java/javase/27/release-notes/", "JDK 27 is the current feature release; Java SE 27 release notes")));
 		SearchManager manager = new SearchManager(List.of(bing), "bing", 5);
 		SearchResponse response = manager.searchWithFallback("bing", new SearchRequest("latest Java version Oracle", 5));
-		assertEquals(1, response.results().size());
+		// Archive and API docs are rejected; the Oracle downloads landing page is kept
+		// as a fetch candidate (it states the current and LTS JDK), ranked after the
+		// release notes.
+		assertEquals(2, response.results().size());
 		assertEquals("Java SE 27 Release Notes", response.results().getFirst().title());
+		assertEquals("Java Downloads | Oracle", response.results().get(1).title());
 	}
 
 	@Test
@@ -171,14 +175,29 @@ class SearchManagerTest {
 	}
 
 	@Test
-	void currentSpringBootQueryRejectsProjectOverviewAndInitializr() {
+	void currentSpringBootQueryKeepsProjectPageButRejectsInitializr() {
 		SearchEngine bing = new FakeSearchEngine("bing", request -> List.of(new SearchResult("Spring Boot", "https://spring.io/projects/spring-boot/", "Spring Boot 4.1.1 Overview"),
 				new SearchResult("Spring Initializr", "https://start.spring.io/", "Create a Spring Boot project"),
 				new SearchResult("Spring Boot 4.1 Release Highlights", "https://spring.io/blog/2026/10/01/spring-boot-4-1", "Spring Boot 4.1 release highlights and current stable release information.")));
 		SearchManager manager = new SearchManager(List.of(bing), "bing", 5);
 		SearchResponse response = manager.searchWithFallback("bing", new SearchRequest("springboot latest version", 5));
-		assertEquals(1, response.results().size());
-		assertEquals("Spring Boot 4.1 Release Highlights", response.results().getFirst().title());
+		// The project page marks the newest line "CURRENT GA", so it is a valid
+		// candidate to fetch; Initializr is still rejected.
+		assertEquals(2, response.results().size());
+		assertTrue(response.results().stream().noneMatch(result -> result.url().contains("start.spring.io")));
+		assertTrue(response.results().stream().anyMatch(result -> result.url().equals("https://spring.io/projects/spring-boot/")));
+	}
+
+	@Test
+	void springBootQueryMentioningJavaIsNotFilteredWithJavaRules() {
+		// Before: "java" in the query selected the Java filter, which rejects every
+		// non-Oracle/OpenJDK host, so all Spring results were discarded.
+		SearchEngine bing = new FakeSearchEngine("bing", request -> List.of(new SearchResult("Spring Boot", "https://spring.io/projects/spring-boot/", "Spring Boot 4.1.0 CURRENT GA"),
+				new SearchResult("Java Downloads | Oracle", "https://www.oracle.com/java/technologies/downloads/", "Download the current JDK")));
+		SearchManager manager = new SearchManager(List.of(bing), "bing", 5);
+		SearchResponse response = manager.searchWithFallback("bing", new SearchRequest("spring boot latest version for java 21", 5));
+		assertTrue(response.results().stream().anyMatch(result -> result.url().startsWith("https://spring.io/projects/spring-boot")), String.valueOf(response.results()));
+		assertTrue(response.results().stream().noneMatch(result -> result.url().contains("oracle.com")), String.valueOf(response.results()));
 	}
 
 	@Test
@@ -302,12 +321,13 @@ class SearchManagerTest {
 	}
 
 	@Test
-	void rejectsGenericJavaDownloadsPageWhenItDoesNotIdentifyARelease() {
+	void keepsOracleJavaDownloadsLandingPageAsFetchCandidate() {
 		SearchEngine bing = new FakeSearchEngine("bing",
 				request -> List.of(new SearchResult("Java Downloads | Oracle", "https://www.oracle.com/java/technologies/downloads/", "Download Java and choose an available package.")));
 		SearchManager manager = new SearchManager(List.of(bing), "bing", 5);
 		SearchResponse response = manager.searchWithFallback("bing", new SearchRequest("Java latest version", 5));
-		assertTrue(response.isEmpty(), "A generic download landing page is not enough to identify the current stable JDK release.");
+		// A candidate, not proof: the fetched page must still state the current JDK.
+		assertEquals(1, response.results().size(), "Oracle's downloads landing page states the current JDK and must not be discarded at search time.");
 	}
 
 	@Test
@@ -348,8 +368,10 @@ class SearchManagerTest {
 		});
 		SearchManager manager = new SearchManager(List.of(bing), "bing", 5);
 		SearchResponse response = manager.searchWithFallback("bing", new SearchRequest("latest C version", 5));
-		assertTrue(providerQuery.get().contains("WG14"));
-		assertTrue(providerQuery.get().contains("ISO/IEC 9899"));
+		// Short, unambiguous rewrite: a long suffix made engines return unrelated pages.
+		assertTrue(providerQuery.get().contains("C programming language"), providerQuery.get());
+		assertTrue(providerQuery.get().contains("ISO standard"), providerQuery.get());
+		assertTrue(providerQuery.get().length() < 70, providerQuery.get());
 		assertEquals("latest C version", response.query(), "The public response should preserve the original user query.");
 		assertEquals(1, response.results().size());
 	}

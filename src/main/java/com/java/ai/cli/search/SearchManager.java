@@ -1,5 +1,7 @@
 package com.java.ai.cli.search;
 
+import com.java.ai.cli.version.VersionProfiles;
+import com.java.ai.cli.version.VersionSubject;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -473,8 +475,9 @@ public final class SearchManager {
 					.trim();
 			if (isCLanguageTopic(clean)) {
 				/*
-				 * "C latest stable release official source" is meaningless to a search engine.
-				 * Ask for the language standard explicitly, without assuming the answer.
+				 * "C latest stable release official source" is meaningless to a search
+				 * engine. Ask for the language standard explicitly, without assuming the
+				 * answer.
 				 */
 				return switch (stage) {
 				case 1 -> "C programming language latest ISO standard";
@@ -547,8 +550,8 @@ public final class SearchManager {
 				&& !containsToken(canonical, "compiler") && !containsToken(canonical, "gcc") && !containsToken(canonical, "clang") && !containsToken(canonical, "llvm");
 		if (cLanguageStandardQuery) {
 			/*
-			 * Keep the rewrite short. The previous long suffix ("official ISO/IEC 9899 WG14
-			 * C programming language standard") made Bing return unrelated pages
+			 * Keep the rewrite short. The previous long suffix ("official ISO/IEC 9899
+			 * WG14 C programming language standard") made Bing return unrelated pages
 			 * (Bengaluru, LinkedIn) and SearXNG return AI announcements.
 			 */
 			normalized = expandCLanguageTopic(normalized) + " ISO standard";
@@ -854,9 +857,18 @@ public final class SearchManager {
 		return requestedYearPresent && tournamentContext && pageSpecificUrl;
 	}
 
+	/**
+	 * The product a query is about, by the same subject rule the answer guard
+	 * uses. "spring boot latest version for java 21" is a Spring Boot query, so it
+	 * must not be filtered with the Java rules. Search operators are ignored.
+	 */
+	private static VersionSubject versionSubject(String query) {
+		return VersionProfiles.detect(Objects.requireNonNullElse(query, "").replaceAll("(?i)\\bsite:\\S+", " "));
+	}
+
 	private boolean isCurrentJavaVersionQuery(String query) {
 		String normalized = normalizeText(Objects.requireNonNullElse(query, ""));
-		boolean javaTopic = containsToken(normalized, "java") || containsToken(normalized, "jdk") || containsToken(normalized, "jre");
+		boolean javaTopic = versionSubject(query).is("java");
 		boolean current = containsToken(normalized, "latest") || containsToken(normalized, "current") || containsToken(normalized, "newest") || normalized.contains("most recent")
 				|| normalized.contains("as of today") || normalized.contains("stable version");
 		boolean versionIntent = containsToken(normalized, "version") || containsToken(normalized, "release") || containsToken(normalized, "jdk") || containsToken(normalized, "jre");
@@ -865,7 +877,7 @@ public final class SearchManager {
 
 	private boolean isCurrentSpringBootVersionQuery(String query) {
 		String normalized = normalizeText(Objects.requireNonNullElse(query, ""));
-		boolean topic = normalized.matches("(?s).*\\bspring\\s*boot\\b.*");
+		boolean topic = versionSubject(query).is("spring-boot");
 		boolean current = containsToken(normalized, "latest") || containsToken(normalized, "current") || containsToken(normalized, "newest") || normalized.contains("most recent")
 				|| normalized.contains("as of today") || normalized.contains("stable version");
 		boolean versionIntent = containsToken(normalized, "version") || containsToken(normalized, "release");
@@ -874,7 +886,7 @@ public final class SearchManager {
 
 	private boolean isCurrentPythonVersionQuery(String query) {
 		String normalized = normalizeText(Objects.requireNonNullElse(query, ""));
-		boolean pythonTopic = containsToken(normalized, "python");
+		boolean pythonTopic = versionSubject(query).is("python");
 		boolean current = containsToken(normalized, "latest") || containsToken(normalized, "current") || containsToken(normalized, "newest") || normalized.contains("most recent")
 				|| normalized.contains("as of today") || normalized.contains("stable version");
 		boolean versionIntent = containsToken(normalized, "version") || containsToken(normalized, "release");
@@ -890,7 +902,7 @@ public final class SearchManager {
 		} catch (IllegalArgumentException ignored) {
 			return false;
 		}
-		if (!(host.equals("python.org") || host.endsWith(".python.org")) || !path.startsWith("/downloads")) {
+		if (!VersionProfiles.require("python").isVersionSource(url) || !path.startsWith("/downloads")) {
 			return false;
 		}
 		String searchable = normalizeText(Objects.requireNonNullElse(result.title(), "") + " " + url + " " + Objects.requireNonNullElse(result.snippet(), ""));
@@ -912,14 +924,12 @@ public final class SearchManager {
 		if (mavenReleaseMetadata) {
 			return true;
 		}
-		boolean officialSpring = host.equals("spring.io") || host.endsWith(".spring.io") || (host.equals("github.com") && lowerUrl.contains("/spring-projects/spring-boot/releases/"))
-				|| (host.equals("repo.maven.apache.org") && lowerUrl.contains("/org/springframework/boot/"));
+		boolean officialSpring = VersionProfiles.require("spring-boot").isVersionSource(url);
 		if (!officialSpring || !searchable.contains("spring boot")) {
 			return false;
 		}
 		if ((host.equals("spring.io") || host.endsWith(".spring.io")) && lowerUrl.matches("^https?://[^/]+/projects/spring-boot/?(?:[#?].*)?$")) {
-			// The project page lists every supported line and marks the newest "CURRENT
-			// GA".
+			// The project page lists every supported line and marks the newest "CURRENT GA".
 			return true;
 		}
 		boolean releaseContext = lowerUrl.contains("/blog/") || lowerUrl.contains("/releases/") || lowerUrl.contains("maven-metadata.xml") || title.contains("release") || title.contains("what s new")
@@ -959,8 +969,7 @@ public final class SearchManager {
 	private boolean isAuthoritativeJavaReleaseResult(SearchResult result) {
 		String url = Objects.requireNonNullElse(result.url(), "");
 		String host = hostOf(url);
-		boolean officialJdkHost = host.equals("oracle.com") || host.endsWith(".oracle.com") || host.equals("openjdk.org") || host.endsWith(".openjdk.org") || host.equals("jdk.java.net")
-				|| host.endsWith(".jdk.java.net");
+		boolean officialJdkHost = VersionProfiles.require("java").officialHosts().stream().anyMatch(domain -> host.equals(domain) || host.endsWith("." + domain));
 		if (!officialJdkHost) {
 			return false;
 		}
@@ -1112,8 +1121,8 @@ public final class SearchManager {
 		}
 		if (reasons.isEmpty()) {
 			/*
-			 * Token scoring passed, so an intent-specific source rule rejected it. Say
-			 * which one instead of logging an empty reason list.
+			 * Token scoring passed, so an intent-specific source rule rejected it.
+			 * Say which one instead of logging an empty reason list.
 			 */
 			if (SearchQueryNormalizer.isBirthDateQuery(query)) {
 				reasons.add("not a biography/reference page for the requested person");
@@ -1266,29 +1275,18 @@ public final class SearchManager {
 				|| host.endsWith(".twitter.com") || host.equals("youtube.com") || host.endsWith(".youtube.com") || host.equals("youtu.be");
 	}
 
+	/**
+	 * Official pages are fetch candidates even when their snippet shows no
+	 * version: a registered product's release/download pages, or for any other
+	 * product a page that plausibly belongs to it (own domain, GitHub repository,
+	 * package registry).
+	 */
 	private boolean isOfficialVersionCandidate(String query, SearchResult result) {
-		String host = hostOf(Objects.requireNonNullElse(result.url(), ""));
-		String url = Objects.requireNonNullElse(result.url(), "").toLowerCase(Locale.ROOT);
-		String q = normalizeText(query);
-		if ((containsToken(q, "java") || containsToken(q, "jdk")) && (host.equals("oracle.com") || host.endsWith(".oracle.com") || host.equals("openjdk.org") || host.endsWith(".openjdk.org")
-				|| host.equals("jdk.java.net") || host.endsWith(".jdk.java.net"))) {
-			return url.contains("download") || url.contains("release") || host.contains("jdk.java.net");
+		String url = Objects.requireNonNullElse(result.url(), "");
+		VersionSubject subject = versionSubject(query);
+		if (subject.isKnown()) {
+			return subject.profile().isReleasePage(url);
 		}
-		if (containsToken(q, "python") && (host.equals("python.org") || host.endsWith(".python.org"))) {
-			return url.contains("download") || url.contains("release");
-		}
-		if (containsToken(q, "windows") && (host.equals("microsoft.com") || host.endsWith(".microsoft.com") || host.equals("windows.com") || host.endsWith(".windows.com"))) {
-			return url.contains("windows") || url.contains("software-download");
-		}
-		if (containsToken(q, "android") && (host.equals("android.com") || host.endsWith(".android.com") || host.equals("developer.android.com"))) {
-			return url.contains("about/versions") || url.contains("releases") || url.contains("sdk");
-		}
-		if (q.contains("spring boot") && (host.equals("spring.io") || host.endsWith(".spring.io") || host.equals("repo.maven.apache.org"))) {
-			return url.contains("release") || url.contains("maven-metadata.xml") || url.contains("/blog/") || url.contains("/projects/spring-boot");
-		}
-		if (containsToken(q, "node") && (host.equals("nodejs.org") || host.endsWith(".nodejs.org"))) {
-			return url.contains("download") || url.contains("release");
-		}
-		return false;
+		return VersionProfiles.isPlausiblyOfficial(url, subject);
 	}
 }

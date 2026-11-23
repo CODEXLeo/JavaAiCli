@@ -27,7 +27,7 @@ import com.java.ai.cli.tool.ToolResult;
 class AgentLoopTurnEvidenceIsolationTest {
 
 	private static final String STALE_MARKER = "JAVA-STALE-EVIDENCE";
-	private static final String C_URL = "https://example.org/c-standard";
+	private static final String C_URL = "https://www.open-std.org/jtc1/sc22/wg14/";
 
 	@Test
 	void previousTurnFetchMustNotBeProvidedAsEvidenceForCurrentQuestion() {
