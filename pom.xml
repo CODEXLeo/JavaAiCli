@@ -18,6 +18,8 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Default for ./mvnw exec:java; a property (not plugin <configuration>) so -Dexec.mainClass=... can override it. -->
+        <exec.mainClass>com.java.ai.cli.AiAgent</exec.mainClass>
     </properties>
 
     <dependencies>
@@ -60,9 +62,6 @@
     			<groupId>org.codehaus.mojo</groupId>
     			<artifactId>exec-maven-plugin</artifactId>
     			<version>3.6.2</version>
-    			<configuration>
-        			<mainClass>com.java.ai.cli.AiAgent</mainClass>
-    			</configuration>
 			</plugin>
 
 			<!-- Add the main class to the JAR manifest -->

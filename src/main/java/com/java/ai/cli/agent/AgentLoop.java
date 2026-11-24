@@ -27,6 +27,7 @@ import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
 import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.version.StructuredVersionEvidence;
 import com.java.ai.cli.version.VersionProfile;
 import com.java.ai.cli.version.VersionProfiles;
 import com.java.ai.cli.version.VersionSubject;
@@ -273,11 +274,55 @@ public final class AgentLoop {
 								&& !ResearchAnswerGuard.hasSupportedBirthDate(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex))) {
 							recoverBirthDateEvidence(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, turnStartIndex);
 						}
+						/*
+						 * Python on 2026-11-24: recovery fetched python.org/downloads (which states
+						 * Python 3.15.2), but this path went straight back to the 3B model. The
+						 * evidence step never ran, the model's answer was rejected, and the user got
+						 * "couldn't verify". The evidence-built answer must get its turn first, as it
+						 * does after a fetch the model asked for.
+						 */
+						if (researchEnforcement.isCurrentVersionQuestion()) {
+							ModelResponse deterministic = deterministicCurrentVersionResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+							if (deterministic != null) {
+								return deterministic;
+							}
+						}
+						if (isFifaWorldCupWinnerQuestion(researchQuestion)) {
+							ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+							if (eventAnswer != null) {
+								return eventAnswer;
+							}
+							/*
+							 * One news site is not enough on its own: fetch one more independent
+							 * report while the fetch budget allows, then check agreement again.
+							 */
+							if (researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+								researchBudget.markLastSearchAsInsufficient();
+								if (recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
+									eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+									if (eventAnswer != null) {
+										return eventAnswer;
+									}
+								}
+							}
+						}
 						logDebug("Research recovery: required source fetched; returning to selected model for synthesis");
 						continue;
 					}
 					logDebug("Research recovery exhausted its permitted steps without a qualifying fetch");
 					return researchLimitationResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), researchFailureState, researchEnforcement, handler);
+				}
+				/*
+				 * The model wants to answer a current-version question after pages were
+				 * fetched: an answer built from those pages wins over the model's own text.
+				 * It returns null when the pages don't establish the version, and then the
+				 * model's answer is handled (and later guarded) exactly as before.
+				 */
+				if (researchEnforcement.isCurrentVersionQuestion() && researchEnforcement.successfulFetch()) {
+					ModelResponse deterministic = deterministicCurrentVersionResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+					if (deterministic != null) {
+						return deterministic;
+					}
 				}
 				String candidateFinal = Objects.requireNonNullElse(response.content(), "").trim();
 				/*
@@ -1121,9 +1166,9 @@ public final class AgentLoop {
 				continue;
 			}
 			conversationHistory.add(Message.assistant("", List.of(fetchCall)));
-			int fetchesBefore = researchBudget.fetchCount();
+			int fetchesBefore = researchBudget.fetchAttempts();
 			executeToolCalls(List.of(fetchCall), conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
-			if (researchBudget.fetchCount() == fetchesBefore) {
+			if (researchBudget.fetchAttempts() == fetchesBefore) {
 				continue;
 			}
 		}
@@ -1165,12 +1210,22 @@ public final class AgentLoop {
 	 */
 
 	private ModelResponse deterministicCurrentVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
+		if (com.java.ai.cli.version.LtsEvidence.isLtsQuestion(question)) {
+			return ltsVersionResponse(question, history, handler);
+		}
 		VersionSubject subject = VersionProfiles.detect(question);
 		boolean javaQuestion = subject.is("java");
 		boolean springBootQuestion = subject.is("spring-boot");
 		boolean pythonQuestion = subject.is("python");
 		if (!javaQuestion && !springBootQuestion && !pythonQuestion) {
-			return null;
+			/*
+			 * Every other product, registered or not: first an explicit statement on a
+			 * fetched page, then the official page's structure. Previously this returned
+			 * null, so gcc, C, Android, Windows and every unregistered product never got
+			 * an evidence-built answer at all.
+			 */
+			ModelResponse structured = structuredVersionResponse(question, history, handler);
+			return structured != null ? structured : genericCurrentVersionResponse(question, history, handler);
 		}
 		if (javaQuestion) {
 			/*
@@ -1186,7 +1241,8 @@ public final class AgentLoop {
 			if (javaAnswer != null) {
 				return javaAnswer;
 			}
-			return null;
+			/* Oracle's release-notes index lists "Current Java SE Versions:" without a sentence. */
+			return structuredVersionResponse(question, history, handler);
 		}
 		for (int i = history.size() - 1; i >= 0; i--) {
 			Message message = history.get(i);
@@ -1291,7 +1347,84 @@ public final class AgentLoop {
 				return new ModelResponse(result);
 			}
 		}
-		return genericCurrentVersionResponse(question, history, handler); // return null;
+		/*
+		 * Official-page structure before the generic extractor: the generic extractor
+		 * does not check the source, so a weak answer from it was produced first and
+		 * then rejected by the final guard (Spring Boot / Android on 2026-11-24).
+		 */
+		ModelResponse structured = structuredVersionResponse(question, history, handler);
+		return structured != null ? structured : genericCurrentVersionResponse(question, history, handler);
+	}
+
+	/**
+	 * "latest java LTS version" is answered only from a page that names its latest
+	 * LTS release. The newest release overall (JDK 27) is a different answer, so the
+	 * "latest" rules are not consulted at all: returning null leaves the turn to
+	 * the model, whose answer the guard then checks against the same LTS evidence.
+	 */
+	private ModelResponse ltsVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		java.util.Optional<com.java.ai.cli.version.LtsEvidence.Finding> found = com.java.ai.cli.version.LtsEvidence.best(subject, successfulFetchedPages(history));
+		if (found.isEmpty()) {
+			logDebug("LTS evidence: no fetched trusted page states the latest LTS release");
+			return null;
+		}
+		com.java.ai.cli.version.LtsEvidence.Finding finding = found.get();
+		logDebug("LTS evidence: " + finding.version() + " from " + finding.url());
+		String result = privacyFilter.filter(com.java.ai.cli.version.LtsEvidence.displayName(subject, finding.version())
+				+ " is the latest long-term support (LTS) release, as stated on the official page.\nSource: " + finding.url());
+		history.add(Message.assistant(result));
+		if (handler != null) {
+			handler.onText(result);
+		}
+		return new ModelResponse(result);
+	}
+
+	/**
+	 * Answer from the structure of the product's own pages (current-versions list,
+	 * project-page heading, release-news list, ISO status) when no page states the
+	 * current release in a sentence. See {@link StructuredVersionEvidence}. The
+	 * highest version across all fetched official pages wins.
+	 */
+	private ModelResponse structuredVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		java.util.Optional<StructuredVersionEvidence.Finding> found = StructuredVersionEvidence.best(subject, successfulFetchedPages(history));
+		if (found.isEmpty()) {
+			return null;
+		}
+		StructuredVersionEvidence.Finding finding = found.get();
+		logDebug("Structured version evidence: " + finding.version() + " (" + finding.rule() + ") from " + finding.url());
+		String result = privacyFilter.filter(StructuredVersionEvidence.displayName(subject, finding.version()) + " is the latest current release, " + finding.rule() + ".\nSource: " + finding.url());
+		history.add(Message.assistant(result));
+		if (handler != null) {
+			handler.onText(result);
+		}
+		return new ModelResponse(result);
+	}
+
+	/** (URL, tool output) of every HTTP 2xx fetch in this turn's history. */
+	private static List<Map.Entry<String, String>> successfulFetchedPages(List<Message> history) {
+		List<Map.Entry<String, String>> pages = new ArrayList<>();
+		for (Message message : history) {
+			if (message.role() != MessageRole.TOOL || message.content() == null || message.content().isBlank()) {
+				continue;
+			}
+			Matcher statusMatcher = HTTP_STATUS_PATTERN.matcher(message.content());
+			Matcher urlMatcher = ResearchEnforcementState.URL_PATTERN.matcher(message.content());
+			if (!statusMatcher.find() || !urlMatcher.find()) {
+				continue;
+			}
+			try {
+				int status = Integer.parseInt(statusMatcher.group(1));
+				if (status < 200 || status >= 300) {
+					continue;
+				}
+			} catch (NumberFormatException ignored) {
+				continue;
+			}
+			pages.add(Map.entry(urlMatcher.group(1).replaceAll("[),.;]+$", ""), message.content()));
+		}
+		return pages;
 	}
 
 	private boolean isOracleDownloadsPage(String value) {
@@ -1479,6 +1612,8 @@ public final class AgentLoop {
 			return null;
 		String year = yearMatcher.group(1);
 		Map<String, String> winnerSources = new LinkedHashMap<>();
+		Map<String, Set<String>> winnerDomains = new LinkedHashMap<>();
+		Map<String, Boolean> winnerOnFifa = new LinkedHashMap<>();
 		for (Message message : history) {
 			if (message.role() != MessageRole.TOOL || message.content() == null || message.content().isBlank())
 				continue;
@@ -1496,12 +1631,26 @@ public final class AgentLoop {
 			if (!isTrustedFifaResultSourceUrl(sourceUrl))
 				continue;
 			String winner = extractFifaWorldCupWinner(year, sourceUrl, message.content());
-			if (winner != null && !winner.isBlank())
-				winnerSources.putIfAbsent(winner.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT), sourceUrl);
+			if (winner != null && !winner.isBlank()) {
+				String key = winner.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+				String domain = com.java.ai.cli.version.VersionProfiles.registrableDomain(sourceUrl);
+				winnerSources.merge(key, sourceUrl, (first, next) -> first.equals(next) || first.contains(next) ? first : first + "\nSource: " + next);
+				winnerDomains.computeIfAbsent(key, ignored -> new LinkedHashSet<>()).add(domain);
+				winnerOnFifa.merge(key, "fifa.com".equals(domain), Boolean::logicalOr);
+			}
 		}
 		if (winnerSources.size() != 1)
 			return null;
 		Map.Entry<String, String> entry = winnerSources.entrySet().iterator().next();
+		/*
+		 * FIFA's own page is enough. Otherwise at least two independent news sites must
+		 * name the same winner (and no page may name another), so one wrong or
+		 * premature report cannot decide the answer.
+		 */
+		if (!winnerOnFifa.getOrDefault(entry.getKey(), false) && winnerDomains.getOrDefault(entry.getKey(), Set.of()).size() < 2) {
+			logDebug("FIFA result evidence: only " + winnerDomains.getOrDefault(entry.getKey(), Set.of()) + " names the winner; need fifa.com or two agreeing news sites");
+			return null;
+		}
 		String display = java.util.Arrays.stream(entry.getKey().split(" ")).map(word -> word.isEmpty() ? word : Character.toUpperCase(word.charAt(0)) + word.substring(1))
 				.collect(java.util.stream.Collectors.joining(" "));
 		String answer = privacyFilter.filter(display + " won the " + year + " FIFA World Cup, according to the fetched evidence.\nSource: " + entry.getValue());
@@ -1831,6 +1980,12 @@ public final class AgentLoop {
 
 	private ModelResponse researchLimitationResponse(String researchQuestion, List<Message> conversationHistory, ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement,
 			ModelStreamHandler handler) {
+		if (isFifaWorldCupWinnerQuestion(researchQuestion) && hasSuccessfulHttpFetch(conversationHistory)) {
+			ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, conversationHistory, handler);
+			if (eventAnswer != null) {
+				return eventAnswer;
+			}
+		}
 		if (researchEnforcement.isTimeSensitiveFactQuestion() && hasSuccessfulHttpFetch(conversationHistory)) {
 			/*
 			 * Some current-version questions are classified as time-sensitive facts by the
@@ -1999,23 +2154,52 @@ public final class AgentLoop {
 			 */
 			Set<String> candidates = researchEnforcement.requiresOfficialDomain() ? researchEnforcement.officialSearchedUrls : researchEnforcement.searchedUrls;
 			List<String> eligibleCandidates = candidates.stream().filter(url -> !researchEnforcement.fetchAttemptedUrls.contains(url)).toList();
-			if (isFifaWorldCupWinnerQuestion(question) && researchBudget.fetchCount() > 0 && !researchEnforcement.requiresOfficialDomain()) {
+			// Every attempted fetch, readable or not: an unreadable fifa.com page is refunded
+			// from fetchCount and never becomes a "successful" fetch, but its host was tried.
+			if (isFifaWorldCupWinnerQuestion(question) && !researchEnforcement.fetchAttemptedUrls.isEmpty() && !researchEnforcement.requiresOfficialDomain()) {
 				Set<String> alreadyFetchedHosts = new LinkedHashSet<>();
-				for (String fetchedUrl : researchEnforcement.successfulFetchedUrls) {
+				for (String fetchedUrl : researchEnforcement.fetchAttemptedUrls) {
 					String host = hostOfUrl(fetchedUrl);
 					if (!host.isBlank())
 						alreadyFetchedHosts.add(host);
 				}
 				List<String> diverseCandidates = eligibleCandidates.stream().filter(url -> !alreadyFetchedHosts.contains(hostOfUrl(url))).toList();
-				if (!diverseCandidates.isEmpty())
+				if (!diverseCandidates.isEmpty()) {
 					eligibleCandidates = diverseCandidates;
+				} else if (researchBudget.searchCount() < ResearchBudget.MAX_SEARCHES) {
+					/*
+					 * Only more pages from a host already fetched (fifa.com, whose pages are
+					 * built by JavaScript) remain. Search for news reports instead of fetching
+					 * another page from the same host.
+					 */
+					researchBudget.markLastSearchAsInsufficient();
+					eligibleCandidates = List.of();
+				}
+			}
+			/*
+			 * For "latest X", a page about one release line (jdk.java.net/28 = JDK 28
+			 * Early-Access, .../24all-relnotes.html) is never accepted as evidence, so
+			 * fetching it only spends the fetch budget. Skip it; with nothing else left the
+			 * loop below searches again instead.
+			 */
+			VersionSubject recoverySubject = VersionProfiles.detect(question);
+			if (researchEnforcement.isCurrentVersionQuestion() && recoverySubject.isKnown()) {
+				List<String> unscoped = eligibleCandidates.stream().filter(url -> !recoverySubject.profile().isVersionScoped(url)).toList();
+				if (unscoped.size() < eligibleCandidates.size()) {
+					logDebug("Research recovery: skipped " + (eligibleCandidates.size() - unscoped.size()) + " version-scoped candidate(s) that cannot establish the latest release");
+					if (unscoped.isEmpty()) {
+						// The search produced nothing usable: that is what permits the second search.
+						researchBudget.markLastSearchAsInsufficient();
+					}
+				}
+				eligibleCandidates = unscoped;
 			}
 			String candidateUrl = eligibleCandidates.stream().sorted(Comparator.comparingInt((String url) -> researchUrlPriority(question, url)).reversed()).findFirst().orElse(null);
 			if (candidateUrl != null && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
 				String exactSearchResultUrl = researchEnforcement.originalSearchedUrls.getOrDefault(candidateUrl, candidateUrl);
 				ToolCall fetchCall = new ToolCall("auto-research-fetch-" + iteration + "-" + recoverySteps, "web_fetch", "{\"url\":\"" + escapeJson(exactSearchResultUrl) + "\"}");
 				conversationHistory.add(Message.assistant("", List.of(fetchCall)));
-				int fetchesBefore = researchBudget.fetchCount();
+				int fetchesBefore = researchBudget.fetchAttempts();
 				executeToolCalls(List.of(fetchCall), conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
 				attemptedAnyStep = true;
 				recoverySteps++;
@@ -2023,7 +2207,7 @@ public final class AgentLoop {
 				 * Stop if the budget rejected the call. Do not repeatedly attempt the same
 				 * blocked operation.
 				 */
-				if (researchBudget.fetchCount() == fetchesBefore) {
+				if (researchBudget.fetchAttempts() == fetchesBefore) {
 					break;
 				}
 				continue;
@@ -2203,8 +2387,19 @@ public final class AgentLoop {
 		String lower = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
 		boolean currentFact = ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches() || ResearchEnforcementState.CURRENT_EVENT_REQUEST.matcher(lower).matches()
 				|| ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(lower).matches();
+		if (isFifaWorldCupWinnerQuestion(question)) {
+			// The second search looks for independent match reports (Reuters, AP, BBC, ...).
+			return limitQuery(topic + " final result match report");
+		}
 		if (currentFact && VersionProfiles.detect(question).is("java") && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
-			return searchNumber <= 1 ? "site:jdk.java.net current JDK feature release" : "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html latest JDK stable release";
+			/*
+			 * Oracle's downloads page states both "JDK N is the latest release" and the
+			 * latest LTS in one place. The previous first query, site:jdk.java.net, returned
+			 * only per-release pages (jdk.java.net/28 = JDK 28 Early-Access) on 2026-11-24,
+			 * which can never prove the newest release.
+			 */
+			return searchNumber <= 1 ? "site:oracle.com/java/technologies/downloads Java downloads latest JDK release"
+					: "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html latest JDK stable release";
 		}
 		return limitQuery(topic + (currentFact ? " official current source" : " official source"));
 	}
@@ -2260,6 +2455,10 @@ public final class AgentLoop {
 				if (subject.profile().isVersionScoped(url)) {
 					score -= 15;
 				}
+				if (subject.profile().isRejected(url)) {
+					// The product's own site, but the wrong page (library versions, older OS).
+					score -= 40;
+				}
 			} else if (VersionProfiles.isPlausiblyOfficial(url, subject)) {
 				score += 20;
 			}
@@ -2303,6 +2502,9 @@ public final class AgentLoop {
 			if (lowerUrl.matches("^https?://[^/]+/?$")) {
 				score -= 25;
 			}
+		}
+		if (isFifaWorldCupWinnerQuestion(question) && isTrustedFifaResultSourceUrl(url)) {
+			score += 30;
 		}
 		String normalizedQuestion = lowerQuestion
 				.replaceAll("(?i)\\b(?:birthday|birth\\s+date|date\\s+of\\s+birth|" + "when|was|were|is|born|the|of|please|" + "what|exact|correct|latest|current|newest|" + "version|release|stable)\\b",
@@ -3536,7 +3738,10 @@ public final class AgentLoop {
 			 * extractor establishes that the fetched text contains an explicit release
 			 * declaration; source authority is a separate validation step.
 			 */
-			String result = "The fetched source identifies version " + version + " as the requested current release." + "\nSource: " + url;
+			VersionSubject subject = VersionProfiles.detect(question);
+			String product = subject.isKnown() ? subject.profile().displayName() : subject.productName();
+			String named = product.isBlank() ? "version " + version : product + " " + version;
+			String result = "The fetched source identifies " + named + " as the requested current release." + "\nSource: " + url;
 			result = privacyFilter.filter(result);
 			history.add(Message.assistant(result));
 			if (handler != null) {

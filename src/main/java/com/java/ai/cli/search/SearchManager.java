@@ -33,6 +33,13 @@ public final class SearchManager {
 	private static final String BING = "bing";
 	private static final String DUCKDUCKGO = "duckduckgo";
 	private static final String SEARXNG = "searxng";
+	private static final String TAVILY = com.java.ai.cli.search.engine.TavilySearchEngine.NAME;
+	private static final String BRAVE = com.java.ai.cli.search.engine.BraveSearchEngine.NAME;
+	/** Keyed search APIs, tried before the scraped engines when their key is set. */
+	private static final List<String> API_ENGINES = List.of(TAVILY, BRAVE);
+	/** Secret names (application.properties: secret.environment.&lt;name&gt;=ENV_VAR). */
+	public static final String TAVILY_SECRET = "tavily.api-key";
+	public static final String BRAVE_SECRET = "brave-search.api-key";
 	private static final Pattern TOKEN_PATTERN = Pattern.compile("[\\p{L}\\p{N}]+");
 	private static final Logger LOGGER = Logger.getLogger(SearchManager.class.getName());
 	private static final Set<String> STOP_WORDS = Set.of("a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "i", "in", "is", "it", "me", "of", "on", "or", "please", "tell", "that",
@@ -57,6 +64,39 @@ public final class SearchManager {
 		if (!engines.containsKey(defaultEngine)) {
 			throw new SearchException("Configured default search engine is not registered: " + defaultEngine);
 		}
+	}
+
+	/**
+	 * The application's search manager: the scraped engines plus every keyed search
+	 * API whose key is present (TAVILY_API_KEY, BRAVE_SEARCH_API_KEY in .env or the
+	 * environment). Without keys it behaves exactly like {@link #SearchManager(SearchConfig)}.
+	 *
+	 * <p>
+	 * Why: on 2026-11-24 Google answered with challenge pages and HTTP 429,
+	 * DuckDuckGo with HTTP 403, Bing with unrelated pages, and SearXNG only
+	 * sometimes, so Spring Boot, Java LTS and FIFA questions failed before any page
+	 * was fetched.
+	 */
+	public SearchManager(SearchConfig configuration, com.java.ai.cli.security.SecretManager secrets) {
+		Objects.requireNonNull(configuration, "configuration must not be null");
+		Objects.requireNonNull(secrets, "secrets must not be null");
+		this.defaultEngine = SearchPolicy.normalize(configuration.defaultEngine());
+		this.defaultMaxResults = configuration.maxResults();
+		register(new GoogleSearchEngine(configuration));
+		register(new BingSearchEngine(configuration));
+		register(new DuckDuckGoSearchEngine(configuration));
+		register(new SearXNGSearchEngine(configuration));
+		secrets.find(TAVILY_SECRET).ifPresent(key -> register(new com.java.ai.cli.search.engine.TavilySearchEngine(configuration, key)));
+		secrets.find(BRAVE_SECRET).ifPresent(key -> register(new com.java.ai.cli.search.engine.BraveSearchEngine(configuration, key)));
+		if (!engines.containsKey(defaultEngine)) {
+			throw new SearchException("Configured default search engine is not registered: " + defaultEngine
+					+ (API_ENGINES.contains(defaultEngine) ? " (its API key is not set)" : ""));
+		}
+	}
+
+	/** Registered keyed search APIs, in the order they are tried ("tavily", "brave"). */
+	public List<String> apiEngines() {
+		return API_ENGINES.stream().filter(engines::containsKey).toList();
 	}
 
 	public SearchManager(Collection<? extends SearchEngine> searchEngines, String defaultEngine, int defaultMaxResults) {
@@ -158,7 +198,22 @@ public final class SearchManager {
 		 * remaining providers follow a deterministic order.
 		 */
 		List<String> order = new ArrayList<>();
-		order.add(primary);
+		/*
+		 * Keyed search APIs go first: they return structured results instead of the
+		 * challenge pages the scraped engines now get. Without keys this list is empty
+		 * and the order is exactly as before.
+		 */
+		if (API_ENGINES.contains(primary)) {
+			order.add(primary);
+		}
+		for (String api : apiEngines()) {
+			if (!order.contains(api)) {
+				order.add(api);
+			}
+		}
+		if (!order.contains(primary)) {
+			order.add(primary);
+		}
 		for (String candidate : List.of(GOOGLE, BING, DUCKDUCKGO, SEARXNG)) {
 			if (!engines.containsKey(candidate) || order.contains(candidate)) {
 				continue;
@@ -267,6 +322,10 @@ public final class SearchManager {
 		 */
 		if (!automaticRoutingEnabled) {
 			return filterAndRank(search(primaryEngine, request), request.query());
+		}
+		// With a keyed search API configured, use the order that tries it first.
+		if (!apiEngines().isEmpty()) {
+			return searchAutomaticallyWithFallback(primaryEngine, request);
 		}
 		// Google keeps its established Google -> Bing -> DuckDuckGo fallback path.
 		// An automatically selected Bing request can fall back to Google/DDG, but

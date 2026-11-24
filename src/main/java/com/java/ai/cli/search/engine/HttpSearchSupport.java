@@ -63,6 +63,51 @@ final class HttpSearchSupport {
 		}
 	}
 
+	/**
+	 * GET or POST to a keyed search API. Extra headers carry the API key; they are
+	 * never logged (errors show only scheme, host and path, as for every engine).
+	 */
+	String api(String method, String url, java.util.Map<String, String> headers, String jsonBody) {
+		final URI uri;
+		try {
+			uri = URI.create(Objects.requireNonNull(url, "url must not be null"));
+		} catch (IllegalArgumentException exception) {
+			throw new SearchException("Invalid search API URL: " + safeUrl(url), exception);
+		}
+		if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) {
+			throw new SearchException("Search API must use HTTP or HTTPS: " + safeUrl(url));
+		}
+		HttpRequest.Builder builder = HttpRequest.newBuilder().uri(uri).timeout(Duration.ofSeconds(Math.max(1, configuration.timeoutSeconds()))).header("User-Agent", configuration.userAgent())
+				.header("Accept", "application/json");
+		headers.forEach(builder::header);
+		if ("POST".equals(method)) {
+			builder.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(Objects.requireNonNullElse(jsonBody, "{}"), StandardCharsets.UTF_8));
+		} else {
+			builder.GET();
+		}
+		HttpResponse<String> response;
+		try {
+			response = httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+		} catch (IOException exception) {
+			throw new SearchException("Network error while requesting search API " + safeUrl(url) + ": " + exception.getClass().getSimpleName() + ": " + Objects.toString(exception.getMessage(), ""),
+					exception);
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+			throw new SearchException("Search API request was interrupted: " + safeUrl(url), exception);
+		}
+		String body = Objects.requireNonNullElse(response.body(), "");
+		if (response.statusCode() == 401 || response.statusCode() == 403) {
+			throw new SearchException("Search API " + safeUrl(url) + " rejected the API key (HTTP " + response.statusCode() + "). Check the key in your .env file.");
+		}
+		if (response.statusCode() == 429) {
+			throw new SearchException("Search API " + safeUrl(url) + " rate limit or monthly quota reached (HTTP 429).");
+		}
+		if (response.statusCode() < 200 || response.statusCode() >= 300) {
+			throw new SearchException("Search API " + safeUrl(url) + " returned HTTP " + response.statusCode() + "; preview=" + diagnosticPreview(body));
+		}
+		return body;
+	}
+
 	record HttpSearchResponse(int statusCode, String body, HttpHeaders headers, String finalUrl) {
 
 		HttpSearchResponse {

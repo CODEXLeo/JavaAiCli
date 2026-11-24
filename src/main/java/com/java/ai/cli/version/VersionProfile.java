@@ -77,6 +77,20 @@ public record VersionProfile(String id, String displayName, Pattern subjectPatte
 		return versionSources.stream().anyMatch(entry -> parsed.matchesEntry(entry));
 	}
 
+	/**
+	 * True for a URL on one of this product's own hosts that is explicitly not
+	 * version evidence (an archive, API docs, Jetpack library versions on the
+	 * Android site, the Windows 10 page on the Windows site).
+	 */
+	public boolean isRejected(String url) {
+		ParsedUrl parsed = ParsedUrl.of(url);
+		if (parsed == null) {
+			return false;
+		}
+		boolean ownHost = officialHosts().stream().anyMatch(parsed::hostIs);
+		return ownHost && rejectUrlHints.stream().anyMatch(parsed.full()::contains);
+	}
+
 	/** Version source that also looks like a release or download page. */
 	public boolean isReleasePage(String url) {
 		if (!isVersionSource(url)) {

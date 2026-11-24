@@ -28,7 +28,7 @@ public final class AiAgent {
 		Configuration configuration = new Configuration();
 		ModelRouter modelRouter = new ModelRouter(configuration);
 		ChatModel chatModel = modelRouter.defaultModel();
-		SearchManager searchManager = new SearchManager(configuration.search());
+		SearchManager searchManager = new SearchManager(configuration.search(), new com.java.ai.cli.security.SecretManager(configuration));
 		ModelInfo modelInfo = chatModel.info();
 		AgentConfig agentConfig = configuration.agent();
 		SystemPromptManager systemPromptManager = new SystemPromptManager(agentConfig, configuration.applicationName(), modelInfo);
@@ -290,6 +290,8 @@ public final class AiAgent {
 		System.out.println();
 
 		System.out.println("Search   : " + searchManager.defaultEngine());
+		System.out.println("Search API: " + (searchManager.apiEngines().isEmpty() ? "none (set TAVILY_API_KEY or BRAVE_SEARCH_API_KEY in .env)"
+				: String.join(", ", searchManager.apiEngines()) + " (tried first)"));
 		System.out.println("Routing  : automatic");
 		System.out.println("Privacy  : " + (privacyFilter.enabled() ? "enabled" : "disabled"));
 

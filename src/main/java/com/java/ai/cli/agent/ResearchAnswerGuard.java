@@ -11,12 +11,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.java.ai.cli.model.Message;
 import com.java.ai.cli.model.MessageRole;
+import com.java.ai.cli.version.LtsEvidence;
+import com.java.ai.cli.version.StructuredVersionEvidence;
 import com.java.ai.cli.version.VersionProfile;
 import com.java.ai.cli.version.VersionProfiles;
 import com.java.ai.cli.version.VersionSubject;
@@ -168,8 +171,15 @@ public final class ResearchAnswerGuard {
 		return DIRECT_BIRTH_CLAIM.matcher(Objects.requireNonNullElse(sentence, "")).find();
 	}
 
+	/**
+	 * A fetched page is usable evidence when it returned HTTP 2xx and names its
+	 * URL. A Title line is not required: web_fetch omits it when the HTML has no
+	 * &lt;title&gt;, which is the case for spring.io/projects/spring-boot. Requiring
+	 * it made this guard ignore a page that AgentLoop had just used to build a
+	 * correct "Spring Boot 4.2.0" answer, and then reject that answer.
+	 */
 	private static boolean isSuccessfulFetchedPage(String content) {
-		return HTTP_SUCCESS.matcher(content).find() && TITLE.matcher(content).find() && URL.matcher(content).find();
+		return HTTP_SUCCESS.matcher(content).find() && URL.matcher(content).find();
 	}
 
 	private static boolean hasSuccessfulFetchedPage(List<Message> history) {
@@ -312,16 +322,55 @@ public final class ResearchAnswerGuard {
 		}
 
 		VersionSubject subject = VersionProfiles.detect(question);
+		/*
+		 * Read the claim from the answer only. The application's source list (search
+		 * result titles such as "How to get the Windows 11 2026 Update") is not part of
+		 * what the model claimed; reading it made an off-topic paragraph look like a
+		 * verified "Windows 11 2026" answer.
+		 */
+		String body = AgentLoop.stripApplicationFooter(answer);
+		if (LtsEvidence.isLtsQuestion(question)) {
+			return guardLtsVersion(question, answer, body, subject, history, sources);
+		}
 		if (!subject.isKnown()) {
-			return guardGenericCurrentVersion(question, answer, history, subject, sources);
+			String verdict = guardGenericCurrentVersion(question, body, history, subject, sources);
+			// On success the check returns the body it was given; keep the source list.
+			return verdict.equals(body) ? answer : verdict;
 		}
 
 		VersionProfile profile = subject.profile();
-		String claimedVersion = profile.claimedVersion(answer);
-		if (claimedVersion == null || !hasVerifiedCurrentVersionEvidence(profile, claimedVersion, history)) {
+		String claimedVersion = profile.claimedVersion(body);
+		if (claimedVersion == null || !hasVerifiedCurrentVersionEvidence(subject, profile, claimedVersion, history)) {
 			return versionFailure(sources);
 		}
 		return answer;
+	}
+
+	/**
+	 * "latest java LTS version": the claimed version must equal the version a
+	 * trusted fetched page explicitly calls its latest LTS / long-term support
+	 * release. Matching the newest release overall is not enough; that is how
+	 * "the latest LTS is JDK 27" passed while Oracle's page says JDK 25.
+	 */
+	private static String guardLtsVersion(String question, String answer, String body, VersionSubject subject, List<Message> history, String sources) {
+		String claimed = subject.isKnown() ? subject.profile().claimedVersion(body) : GenericVersionEvidenceExtractor.extract(question, body);
+		List<Map.Entry<String, String>> pages = new ArrayList<>();
+		for (Message message : history) {
+			if (message.role() != MessageRole.TOOL || message.content() == null || !isSuccessfulFetchedPage(message.content())) {
+				continue;
+			}
+			Matcher url = URL.matcher(message.content());
+			if (url.find()) {
+				pages.add(Map.entry(url.group(1).trim().replaceAll("[),.;]+$", ""), message.content()));
+			}
+		}
+		Optional<LtsEvidence.Finding> evidence = LtsEvidence.best(subject, pages);
+		if (claimed != null && evidence.isPresent() && StructuredVersionEvidence.sameVersion(subject, claimed, evidence.get().version())) {
+			return answer;
+		}
+		return "I couldn't verify the requested latest LTS (long-term support) version from the fetched evidence. "
+				+ "None of the fetched official pages both stated which release is the latest LTS release and matched the answered version, "
+				+ "so I won't present the newest release or a remembered version as the LTS." + sources;
 	}
 
 	/**
@@ -337,6 +386,13 @@ public final class ResearchAnswerGuard {
 	 */
 	private static String guardGenericCurrentVersion(String question, String answer, List<Message> history, VersionSubject subject, String sources) {
 		String claimedVersion = GenericVersionEvidenceExtractor.extract(question, answer);
+		if (claimedVersion == null) {
+			/*
+			 * "gcc 16.2 is the latest current release" names the version right after the
+			 * product. Reading it here is safe: it must still match the page evidence.
+			 */
+			claimedVersion = versionAfterProductName(subject, answer);
+		}
 		if (claimedVersion == null) {
 			return versionFailure(sources);
 		}
@@ -361,14 +417,24 @@ public final class ResearchAnswerGuard {
 			agreeingDomains.add(VersionProfiles.registrableDomain(url));
 			officialAgreement |= VersionProfiles.isPlausiblyOfficial(url, subject);
 		}
+		officialAgreement |= matchesStructuredEvidence(subject, claimedVersion, history);
 		return officialAgreement || agreeingDomains.size() >= 2 ? answer : versionFailure(sources);
+	}
+
+	private static String versionAfterProductName(VersionSubject subject, String answer) {
+		if (subject.productTokens().isEmpty()) {
+			return null;
+		}
+		String product = subject.productTokens().stream().map(Pattern::quote).collect(java.util.stream.Collectors.joining("\\s*"));
+		Matcher matcher = Pattern.compile("(?i)\\b" + product + "\\s+v?(\\d+(?:\\.\\d+){0,3})\\b(?![.\\d])").matcher(Objects.requireNonNullElse(answer, ""));
+		return matcher.find() ? matcher.group(1) : null;
 	}
 
 	private static String normalizeVersionToken(String version) {
 		return Objects.requireNonNullElse(version, "").trim().replaceFirst("(?i)^v(?=\\d)", "");
 	}
 
-	private static boolean hasVerifiedCurrentVersionEvidence(VersionProfile profile, String claimedVersion, List<Message> history) {
+	private static boolean hasVerifiedCurrentVersionEvidence(VersionSubject subject, VersionProfile profile, String claimedVersion, List<Message> history) {
 		for (Message message : history) {
 			if (message.role() != MessageRole.TOOL) {
 				continue;
@@ -381,7 +447,25 @@ public final class ResearchAnswerGuard {
 				return true;
 			}
 		}
-		return false;
+		return matchesStructuredEvidence(subject, claimedVersion, history);
+	}
+
+	/**
+	 * True when the claimed version is the highest version that the product's own
+	 * pages identify through their structure (current-versions list, project-page
+	 * heading, release-news list, ISO status). Comparing with the highest version
+	 * across all pages means an answer naming an older listed version (for
+	 * example the LTS) is still rejected.
+	 */
+	private static boolean matchesStructuredEvidence(VersionSubject subject, String claimedVersion, List<Message> history) {
+		List<Map.Entry<String, String>> pages = new java.util.ArrayList<>();
+		for (Message message : history) {
+			String content = Objects.requireNonNullElse(message.content(), "");
+			if (message.role() == MessageRole.TOOL && isSuccessfulFetchedPage(content)) {
+				pages.add(Map.entry(extractUrl(content), content));
+			}
+		}
+		return StructuredVersionEvidence.best(subject, pages).map(found -> StructuredVersionEvidence.sameVersion(subject, found.version(), claimedVersion)).orElse(false);
 	}
 
 	private static final Pattern CURRENT_CLAIM = Pattern.compile("(?i)\\b(?:latest|current|newest|most recent|stable|supported|generally available|general availability|production release)\\b");

@@ -107,11 +107,14 @@
       "docsHosts": [],
       "releaseUrlHints": [
         "about/versions",
-        "releases",
-        "version",
-        "sdk"
+        "/releases"
       ],
-      "rejectUrlHints": [],
+      "rejectUrlHints": [
+        "/jetpack/",
+        "/androidx/",
+        "/kotlin/",
+        "/studio/"
+      ],
       "scopedUrls": []
     },
     {
@@ -123,7 +126,7 @@
         "11",
         "10"
       ],
-      "answerVersion": "\\bWindows\\s+11\\b[^\\n.!?]{0,50}?\\b(?:version\\s*)?(\\d{2}H[12]|\\d{4})\\b|\\bWindows\\s+11\\s+version\\s+(\\d{2}H[12]|\\d{4})\\b",
+      "answerVersion": "\\bWindows\\s+11\\b[^\\n!?]{0,60}?\\bversion\\s+(\\d{2}H[12])\\b|\\bWindows\\s+11\\s+(\\d{2}H[12])\\b",
       "evidenceProduct": "windows(?:\\s+11)?",
       "versionSources": [
         "microsoft.com",
@@ -133,11 +136,15 @@
         "learn.microsoft.com"
       ],
       "releaseUrlHints": [
-        "windows",
+        "windows11-release-information",
         "software-download",
-        "release-health"
+        "release-health",
+        "windows-11"
       ],
-      "rejectUrlHints": [],
+      "rejectUrlHints": [
+        "release-health/release-information",
+        "windows-10"
+      ],
       "scopedUrls": []
     },
     {

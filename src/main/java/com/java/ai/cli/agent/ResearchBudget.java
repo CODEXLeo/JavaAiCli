@@ -22,6 +22,16 @@ public final class ResearchBudget {
 
 	public static final int MAX_SEARCHES = 2;
 	public static final int MAX_FETCHES = 2;
+	/** Unreadable (empty, JavaScript-only) pages that do not count against MAX_FETCHES. */
+	static final int MAX_UNREADABLE_REFUNDS = 2;
+	/**
+	 * A page shell built by JavaScript has neither a title nor text. Short pages
+	 * that do have a title (a two-line answer page) are real pages and still count.
+	 */
+	private static final java.util.regex.Pattern HAS_TITLE_LINE = java.util.regex.Pattern.compile("(?m)^Title:\\s*\\S");
+	private int unreadableRefunds;
+	/** Every fetch the budget allowed, including refunded unreadable ones. */
+	private int fetchAttempts;
 	private static final Pattern RESULT_COUNT = Pattern.compile("(?im)^Results:\\s*(\\d+)\\s*$");
 	private static final Pattern HTTP_STATUS = Pattern.compile("(?im)^HTTP status:\\s*(\\d{3})\\s*$");
 	private static final Pattern TITLE = Pattern.compile("(?im)^Title:\\s*(.+?)\\s*$");
@@ -88,6 +98,7 @@ public final class ResearchBudget {
 				return new Decision(false, "fetch budget exhausted");
 			}
 			fetches++;
+			fetchAttempts++;
 		}
 		executedTargets.add(key);
 		return new Decision(true, retryAfterFailure ? "one retry after previous failed search" : "within research budget");
@@ -138,6 +149,17 @@ public final class ResearchBudget {
 		}
 		if (!toolName.equals("web_fetch")) {
 			return;
+		}
+		if (result.success() && unreadableRefunds < MAX_UNREADABLE_REFUNDS && !HAS_TITLE_LINE.matcher(content).find()
+				&& com.java.ai.cli.web.PageText.isUnreadable(com.java.ai.cli.web.PageText.bodyOfToolOutput(content))) {
+			/*
+			 * An HTTP 200 page with no readable text (fifa.com match pages are built by
+			 * JavaScript) is not evidence, so it does not use up one of the two fetches.
+			 * Limited, so a run of empty pages cannot fetch without end.
+			 */
+			fetches = Math.max(0, fetches - 1);
+			unreadableRefunds++;
+			lastSearchHadNoEvidence = true;
 		}
 		Evidence assessment = assessFetchedPage(content);
 		evidence.add(assessment);
@@ -449,6 +471,15 @@ public final class ResearchBudget {
 
 	public int searchCount() {
 		return searches;
+	}
+
+	/**
+	 * Fetches the budget allowed, never decreased. Callers that check "did the
+	 * budget let my fetch through?" use this: fetchCount() goes back down when an
+	 * unreadable page is refunded.
+	 */
+	public int fetchAttempts() {
+		return fetchAttempts;
 	}
 
 	public int fetchCount() {

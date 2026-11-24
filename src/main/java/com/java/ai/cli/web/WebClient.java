@@ -112,8 +112,56 @@ public final class WebClient implements WebPageFetcher {
 			}
 			String title = isHtml(mediaType) ? HtmlTextExtractor.extractTitle(document) : "";
 			String text = extractReadableText(document, mediaType, configuration.maxExtractedCharacters());
+			if (isHtml(mediaType) && redirectCount < configuration.maxRedirects()) {
+				java.util.Optional<URI> htmlRedirect = htmlRedirectTarget(document, currentUri, title, text);
+				if (htmlRedirect.isPresent()) {
+					// Same checks as an HTTP redirect.
+					UrlPolicy.validate(htmlRedirect.get().toString());
+					UrlPolicy.validateResolvedAddresses(htmlRedirect.get());
+					currentUri = htmlRedirect.get();
+					continue;
+				}
+			}
 			List<String> links = isHtml(mediaType) ? HtmlLinkExtractor.extractLinks(document, currentUri, maxLinks) : List.of();
 			return new WebPage(requestedUri.toString(), currentUri.toString(), statusCode, contentType, title, text, links);
+		}
+	}
+
+	private static final java.util.regex.Pattern META_REFRESH = java.util.regex.Pattern
+			.compile("(?is)<meta[^>]+http-equiv\\s*=\\s*[\"']?refresh[\"']?[^>]*content\\s*=\\s*[\"']\\s*\\d+\\s*;\\s*url\\s*=\\s*([^\"'>\\s]+)");
+	private static final java.util.regex.Pattern REDIRECT_WORD = java.util.regex.Pattern.compile("(?i)\\bredirect(?:ed|ing)?\\b");
+
+	/**
+	 * Pages whose only job is to send the browser elsewhere: a meta refresh, or a
+	 * short page titled/saying "redirect" with exactly one link on the same site.
+	 * blog.rust-lang.org/releases/latest/ is such a page ("Click here to be
+	 * redirected to the latest Rust release announcement"); browsers follow it with
+	 * JavaScript, which this client does not run, so the app saw only "Redirect".
+	 */
+	static java.util.Optional<URI> htmlRedirectTarget(String document, URI base, String title, String text) {
+		java.util.regex.Matcher refresh = META_REFRESH.matcher(document);
+		if (refresh.find()) {
+			return resolveHttp(base, refresh.group(1));
+		}
+		if (!PageText.isUnreadable(text) || !(REDIRECT_WORD.matcher(Objects.requireNonNullElse(title, "")).find() || REDIRECT_WORD.matcher(Objects.requireNonNullElse(text, "")).find())) {
+			return java.util.Optional.empty();
+		}
+		List<String> links = HtmlLinkExtractor.extractLinks(document, base, 3).stream().distinct().toList();
+		if (links.size() != 1) {
+			return java.util.Optional.empty();
+		}
+		java.util.Optional<URI> target = resolveHttp(base, links.getFirst());
+		// A redirect page may only send us elsewhere on the same site.
+		return target.filter(uri -> uri.getHost() != null && base.getHost() != null && uri.getHost().equalsIgnoreCase(base.getHost()) && !uri.equals(base));
+	}
+
+	private static java.util.Optional<URI> resolveHttp(URI base, String value) {
+		try {
+			URI resolved = base.resolve(value.trim());
+			String scheme = Objects.requireNonNullElse(resolved.getScheme(), "");
+			return scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https") ? java.util.Optional.of(resolved) : java.util.Optional.empty();
+		} catch (RuntimeException exception) {
+			return java.util.Optional.empty();
 		}
 	}
 

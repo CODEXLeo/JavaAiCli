@@ -300,9 +300,15 @@ class AgentLoopCurrentVersionResearchTest {
 		ModelResponse response = loop.run(history);
 		assertTrue(response.content().contains("Oracle's official downloads page identifies JDK 27 as the latest release and JDK 25 as the latest LTS release."));
 		assertTrue(response.content().contains(JAVA_DOC_URL), "The application should append the successfully fetched source URL.");
-		assertEquals(2, model.calls, "The application should search and fetch deterministically before asking the model to synthesize.");
-		assertTrue(model.sawSearchResult, "The selected model must receive the search results.");
-		assertTrue(model.sawFetchedOfficialPage, "The final answer must be generated only after the official page is fetched.");
+		/*
+		 * Changed 2026-11-24. The application searches and fetches by itself after the
+		 * model's memory-only answer, then answers from the fetched official page
+		 * directly. It no longer hands the page back to the model first: on the real
+		 * Python run that hand-back let qwen2.5-coder:3b answer wrongly and the turn
+		 * ended in "couldn't verify" although the page stated the version. So the
+		 * model is asked once (its rejected memory answer), not twice.
+		 */
+		assertEquals(1, model.calls, "The fetched official page answers directly; the model is not asked to re-synthesize it.");
 	}
 
 	@Test

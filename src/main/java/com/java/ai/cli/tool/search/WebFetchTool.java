@@ -81,15 +81,58 @@ public final class WebFetchTool implements Tool {
 			Map<String, Object> arguments = JsonParser.parseObject(toolCall.argumentsJson());
 			String url = requiredString(arguments, "url");
 			WebFetchResult result = webClient.fetch(url);
-			return ToolResult.success(toolCall.id(), name(), formatResult(result));
+			return ToolResult.success(toolCall.id(), name(), output(url, result));
 		} catch (RuntimeException exception) {
 			return ToolResult.failure(toolCall.id(), name(), safeMessage(exception));
 		}
 	}
 
-	private String formatResult(WebFetchResult result) {
+	/**
+	 * fifa.com match pages (and other JavaScript-built pages) return HTTP 200 with
+	 * no readable text, because this fetcher does not run JavaScript. When the
+	 * search API already extracted text for this exact URL, return that instead,
+	 * labelled with where it came from. Otherwise null: the normal output is used.
+	 */
+	/** The tool output for one fetch (package-private for tests). */
+	public static String output(String requestedUrl, WebFetchResult result) {
+		String extracted = extractedCopyIfUnreadable(requestedUrl, result);
+		return extracted != null ? extracted : formatResult(result);
+	}
+
+	private static String extractedCopyIfUnreadable(String requestedUrl, WebFetchResult result) {
+		if (result.statusCode() < 200 || result.statusCode() >= 300 || !com.java.ai.cli.web.PageText.isUnreadable(result.text())) {
+			return null;
+		}
+		java.util.Optional<com.java.ai.cli.search.ExtractedPageText.Entry> copy = com.java.ai.cli.search.ExtractedPageText.find(result.finalUrl());
+		if (copy.isEmpty()) {
+			copy = com.java.ai.cli.search.ExtractedPageText.find(requestedUrl);
+		}
+		if (copy.isEmpty() || com.java.ai.cli.web.PageText.isUnreadable(copy.get().text())) {
+			return null;
+		}
+		com.java.ai.cli.search.ExtractedPageText.Entry entry = copy.get();
+		String title = result.title().isBlank() ? entry.title() : result.title();
 		StringBuilder output = new StringBuilder();
 		output.append("URL: ").append(result.finalUrl()).append('\n');
+		output.append("HTTP status: ").append(result.statusCode()).append('\n');
+		output.append("Content-Type: text/plain").append('\n');
+		if (!title.isBlank()) {
+			output.append("Title: ").append(title).append('\n');
+		}
+		output.append("Text-Source: ").append(entry.provider())
+				.append("'s extracted copy of this page (the page is built by JavaScript; its own HTML had no readable text)").append('\n');
+		output.append('\n').append(entry.text());
+		return output.toString().trim();
+	}
+
+	private static String formatResult(WebFetchResult result) {
+		StringBuilder output = new StringBuilder();
+		output.append("URL: ").append(result.finalUrl()).append('\n');
+		if (!sameUrl(result.requestedUrl(), result.finalUrl())) {
+			// Where the fetch started. ".../releases/latest" redirecting to one announcement
+			// is evidence that the announcement is the latest release.
+			output.append("Redirected-From: ").append(result.requestedUrl()).append('\n');
+		}
 		output.append("HTTP status: ").append(result.statusCode()).append('\n');
 		if (!result.contentType().isBlank()) {
 
@@ -104,6 +147,12 @@ public final class WebFetchTool implements Tool {
 		output.append(result.text());
 
 		return output.toString().trim();
+	}
+
+	private static boolean sameUrl(String left, String right) {
+		String a = java.util.Objects.requireNonNullElse(left, "").replaceAll("/+$", "");
+		String b = java.util.Objects.requireNonNullElse(right, "").replaceAll("/+$", "");
+		return a.equalsIgnoreCase(b);
 	}
 
 	private String requiredString(Map<String, Object> arguments, String key) {

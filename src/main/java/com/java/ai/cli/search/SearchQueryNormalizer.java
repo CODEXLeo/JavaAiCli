@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -42,6 +43,22 @@ public final class SearchQueryNormalizer {
 			throw new IllegalArgumentException("Search query must not be blank.");
 		}
 		String query = rawQuery.replaceAll("[\\r\\n\\t]+", " ").trim();
+		/*
+		 * Search operators ("site:jdk.java.net", "filetype:pdf") must survive the
+		 * punctuation cleanup below, which removes '.' and ':'. Before this, the
+		 * fallback query "site:jdk.java.net current JDK feature release" reached the
+		 * engines as "site jdk java net current JDK feature release" and returned
+		 * unrelated pages. Operators are set aside here and put back in front.
+		 */
+		List<String> operators = new ArrayList<>();
+		Matcher operator = SEARCH_OPERATOR.matcher(query);
+		while (operator.find()) {
+			operators.add(operator.group(1).toLowerCase(Locale.ROOT) + ":" + operator.group(2));
+		}
+		query = SEARCH_OPERATOR.matcher(query).replaceAll(" ").trim();
+		if (query.isBlank() && !operators.isEmpty()) {
+			return String.join(" ", operators);
+		}
 		query = stripTrailingResearchInstructions(query);
 		query = query.replaceAll("(?i)\\b(?:give|provide|show|tell)\\s+(?:me\\s+)?" + "(?:the\\s+)?(?:exact\\s+)?" + "(?:correct\\s+)?answer\\b", " ");
 		query = query.replaceAll("(?i)\\b(?:the\\s+)?exact\\s+correct\\s+answer\\b", " ");
@@ -63,8 +80,14 @@ public final class SearchQueryNormalizer {
 		if (cleaned.isBlank()) {
 			cleaned = query;
 		}
+		if (!operators.isEmpty()) {
+			cleaned = String.join(" ", operators) + " " + cleaned;
+		}
 		return cleaned.replaceAll("\\s+", " ").trim();
 	}
+
+	/** site:, filetype:, inurl:, intitle: followed by a non-blank value. */
+	private static final Pattern SEARCH_OPERATOR = Pattern.compile("(?i)(?<![\\p{L}\\p{N}])(site|filetype|inurl|intitle):(\\S+)");
 
 
 	private static String stripTrailingResearchInstructions(String query) {
