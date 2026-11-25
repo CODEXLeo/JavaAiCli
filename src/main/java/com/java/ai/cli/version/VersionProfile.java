@@ -40,13 +40,22 @@ import java.util.regex.Pattern;
  *                           whose infobox has a "Latest release" field
  *                           ("Android (operating system)"); null when none is
  *                           used
+ * @param releaseCadenceMonths usual months between major releases (Android: 12);
+ *                           an answer resting on an older release date says a
+ *                           newer one may exist. Null: no such note
  */
 public record VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
-		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns, String wikipediaArticle) {
+		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns, String wikipediaArticle,
+		Integer releaseCadenceMonths) {
 
 	public VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
 			List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns) {
-		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null);
+		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null, null);
+	}
+
+	/** https://en.wikipedia.org/wiki/Android_(operating_system), or null when no article is named. */
+	public String wikipediaArticleUrl() {
+		return wikipediaArticle == null ? null : "https://en.wikipedia.org/wiki/" + wikipediaArticle.trim().replace(' ', '_');
 	}
 
 	public VersionProfile {

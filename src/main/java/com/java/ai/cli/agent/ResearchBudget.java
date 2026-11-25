@@ -488,7 +488,7 @@ public final class ResearchBudget {
 
 	/** MAX_FETCHES plus a granted extra fetch, if any. */
 	public int maxFetches() {
-		return MAX_FETCHES + extraFetches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 1 : 0);
+		return MAX_FETCHES + extraFetches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 2 : 0);
 	}
 
 	public int maxSearches() {
@@ -509,8 +509,9 @@ public final class ResearchBudget {
 	}
 
 	/**
-	 * One search and one fetch for the product's main Wikipedia article, granted
-	 * once per question. 2026-11-25: both searches returned only "Android version
+	 * Two fetches and one search for the product's main Wikipedia article, granted
+	 * once per question: the direct fetch of the address in its profile, and a
+	 * search plus fetch if that address fails. 2026-11-25: both searches returned only "Android version
 	 * history", which has no "Latest release" infobox, never "Android (operating
 	 * system)", which has one.
 	 */

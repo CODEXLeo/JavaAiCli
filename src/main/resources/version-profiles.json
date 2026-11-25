@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, looked up when nothing else establishes the version.",
+  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, fetched directly when nothing else establishes the version (a search finds it if the address fails). releaseCadenceMonths: usual months between major releases; an answer resting on an older release date says a newer one may exist.",
   "profiles": [
     {
       "id": "java",
@@ -116,7 +116,8 @@
         "/studio/"
       ],
       "scopedUrls": [],
-      "wikipediaArticle": "Android (operating system)"
+      "wikipediaArticle": "Android (operating system)",
+      "releaseCadenceMonths": 12
     },
     {
       "id": "windows",

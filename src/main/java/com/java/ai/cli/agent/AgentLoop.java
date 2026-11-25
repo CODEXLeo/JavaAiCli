@@ -1699,20 +1699,32 @@ public final class AgentLoop {
 			 */
 			VersionSubject subject = VersionProfiles.detect(question);
 			/*
-			 * Only for products whose profile names the article (Android): 2026-11-25 19:09
-			 * "site:en.wikipedia.org Android" found only "Android (disambiguation)", and
-			 * 19:18 the Python lookup found articles without a "Latest release" field.
-			 * Not when every search failed.
+			 * Only for products whose profile names the article (Android). Whether a search
+			 * returns it is luck: 12:34 it did; 18:51 and 19:09 only "Android version
+			 * history" came back, and 19:09 "site:en.wikipedia.org Android" found only the
+			 * disambiguation page. So fetch the address from the profile, and search for it
+			 * only if that fails (a renamed article). The model still cannot fetch a URL that
+			 * no search returned; only addresses written in version-profiles.json can.
 			 */
-			if (subject.isKnown() && subject.profile().wikipediaArticle() != null && !researchEnforcement.searchedUrls.isEmpty()
-					&& !hasWikipediaInfobox(subject, currentTurnHistory(conversationHistory, turnStartIndex)) && researchBudget.grantWikipediaLookup()) {
-				logDebug("No fetched page has Wikipedia's infobox; searching Wikipedia for the " + subject.profile().displayName() + " article");
-				wikipediaArticleLookup = true;
-				try {
-					researchBudget.markLastSearchAsInsufficient();
-					recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
-				} finally {
-					wikipediaArticleLookup = false;
+			if (subject.isKnown() && subject.profile().wikipediaArticleUrl() != null && !hasWikipediaInfobox(subject, currentTurnHistory(conversationHistory, turnStartIndex))
+					&& researchBudget.grantWikipediaLookup()) {
+				String articleUrl = subject.profile().wikipediaArticleUrl();
+				logDebug("No fetched page has Wikipedia's infobox; fetching the article named in the " + subject.profile().displayName() + " profile: " + articleUrl);
+				researchEnforcement.allowConfiguredUrl(articleUrl);
+				ToolCall articleFetch = new ToolCall("auto-wikipedia-article-" + iteration, "web_fetch", "{\"url\":\"" + escapeJson(articleUrl) + "\"}");
+				if (!executedCallKeys.contains(articleFetch.name() + "\n" + articleFetch.argumentsJson())) {
+					conversationHistory.add(Message.assistant("", List.of(articleFetch)));
+					executeToolCalls(List.of(articleFetch), conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+				}
+				if (!hasWikipediaInfobox(subject, currentTurnHistory(conversationHistory, turnStartIndex)) && !researchEnforcement.searchedUrls.isEmpty()) {
+					logDebug("The profile's article gave no infobox; searching Wikipedia for it");
+					wikipediaArticleLookup = true;
+					try {
+						researchBudget.markLastSearchAsInsufficient();
+						recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+					} finally {
+						wikipediaArticleLookup = false;
+					}
 				}
 			}
 			java.util.Optional<Map.Entry<String, String>> proposed = com.java.ai.cli.version.IndependentReports.strongestStatement(subject,
@@ -1749,7 +1761,8 @@ public final class AgentLoop {
 	}
 
 	/**
-	 * The article the product's profile names: /wiki/Android_(operating_system), not
+	 * The article the product's profile names (/wiki/Android_(operating_system)) or,
+	 * after a rename, another "/wiki/Android_(...)" title; never
 	 * /wiki/Android_(disambiguation), /wiki/Android or /wiki/Android_version_history.
 	 */
 	static boolean isMainWikipediaArticle(VersionSubject subject, String url) {
@@ -1764,7 +1777,17 @@ public final class AgentLoop {
 				return false;
 			}
 			String title = java.net.URLDecoder.decode(path.substring("/wiki/".length()), java.nio.charset.StandardCharsets.UTF_8).replace('_', ' ').trim();
-			return title.equalsIgnoreCase(subject.profile().wikipediaArticle());
+			if (title.equalsIgnoreCase(subject.profile().wikipediaArticle())) {
+				return true;
+			}
+			/*
+			 * After a rename the search finds the new title. Accept "<Product> (...)", the
+			 * way Wikipedia names a topic that shares its name, but never the
+			 * disambiguation page or the bare name (which is one for Android).
+			 */
+			String lower = title.toLowerCase(Locale.ROOT);
+			String product = subject.profile().displayName().toLowerCase(Locale.ROOT);
+			return lower.startsWith(product + " (") && lower.endsWith(")") && !lower.contains("disambiguation");
 		} catch (RuntimeException exception) {
 			return false;
 		}
@@ -1795,13 +1818,44 @@ public final class AgentLoop {
 		String name = StructuredVersionEvidence.displayName(subject, release.version());
 		logDebug("No second report found; answering from Wikipedia's infobox: " + name);
 		String text = privacyFilter.filter(name + " is the latest stable release according to Wikipedia's infobox (\"Latest release: " + name
-				+ (release.date().isBlank() ? "" : ", " + release.date()) + "\"). No second independent report confirming it was found, so this rests on a single source.\nSource: "
-				+ release.url());
+				+ (release.date().isBlank() ? "" : ", " + release.date()) + "\"). No second independent report confirming it was found, so this rests on a single source."
+				+ cadenceNote(subject.profile(), release.date(), java.time.LocalDate.now()) + "\nSource: " + release.url());
 		history.add(Message.assistant(text));
 		if (handler != null) {
 			handler.onText(text);
 		}
 		return new ModelResponse(text);
+	}
+
+	/**
+	 * " That release is over a year old, ..." when the release date is older than
+	 * the product's usual gap between major releases plus one month; "" otherwise,
+	 * or when the profile has no cadence or the date cannot be read. A note, never
+	 * a refusal: a late release leaves the answer correct, and an infobox that has
+	 * not caught up is flagged instead of stated with full confidence.
+	 */
+	static String cadenceNote(com.java.ai.cli.version.VersionProfile profile, String releaseDate, java.time.LocalDate today) {
+		if (profile == null || profile.releaseCadenceMonths() == null || releaseDate == null || releaseDate.isBlank()) {
+			return "";
+		}
+		java.time.LocalDate released = null;
+		String value = releaseDate.trim().replaceAll("\\s+", " ");
+		for (String format : List.of("MMMM d, uuuu", "MMMM d uuuu", "d MMMM uuuu", "MMM d, uuuu", "d MMM uuuu", "uuuu-MM-dd")) {
+			try {
+				released = java.time.LocalDate.parse(value, new java.time.format.DateTimeFormatterBuilder().parseCaseInsensitive().appendPattern(format).toFormatter(Locale.ENGLISH));
+				break;
+			} catch (java.time.format.DateTimeParseException ignored) {
+				// Try the next format.
+			}
+		}
+		int cadence = profile.releaseCadenceMonths();
+		if (released == null || !released.plusMonths(cadence + 1L).isBefore(today)) {
+			return "";
+		}
+		long months = java.time.temporal.ChronoUnit.MONTHS.between(released, today);
+		String age = months >= 24 ? (months / 12) + " years old" : months >= 12 ? "over a year old" : months + " months old";
+		return " That release is " + age + ", longer than " + profile.displayName() + "'s usual " + (cadence == 12 ? "yearly" : cadence + "-month")
+				+ " gap between versions, so a newer version may exist that these sources do not show yet.";
 	}
 
 	/** True while recovery should prefer independent trusted sites over more official pages. */
@@ -2687,6 +2741,15 @@ public final class AgentLoop {
 			if (executedCallKeys.contains(callKey)) {
 				query = buildRecoverySearchQuery(question, 1);
 				searchCall = new ToolCall("auto-research-search-" + iteration + "-" + recoverySteps + "-alternate", "web_search", "{\"query\":\"" + escapeJson(query) + "\"}");
+				/*
+				 * Android, 2026-11-25: the confirming query ("Android 17" stable release ...)
+				 * is the same at every search number, so the "alternate" repeated it and
+				 * spent a search on results already seen.
+				 */
+				if (executedCallKeys.contains(searchCall.name() + "\n" + searchCall.argumentsJson())) {
+					logDebug("Research recovery: the only remaining query was already searched; not repeating it");
+					break;
+				}
 			}
 			conversationHistory.add(Message.assistant("", List.of(searchCall)));
 			int searchesBefore = researchBudget.searchCount();
@@ -3742,6 +3805,17 @@ public final class AgentLoop {
 		 * a search had returned it. 2026-11-25: the ISO search returned the 2018, 2011,
 		 * 1999 and 1990 editions of ISO/IEC 9899 but not 2024; the 2018 page links it.
 		 */
+		/**
+		 * An address from version-profiles.json (a product's Wikipedia article) may be
+		 * fetched without appearing in search results. Never called with a URL the model
+		 * proposed.
+		 */
+		private void allowConfiguredUrl(String url) {
+			String normalized = normalizeUrl(url);
+			searchedUrls.add(normalized);
+			originalSearchedUrls.putIfAbsent(normalized, url);
+		}
+
 		private void recordNewerVersionPage(String content) {
 			Matcher newer = NEWER_VERSION_LINE.matcher(content);
 			Matcher fetched = FETCHED_URL_LINE.matcher(content);

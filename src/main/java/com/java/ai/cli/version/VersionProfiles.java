@@ -121,7 +121,8 @@ public final class VersionProfiles {
 				result.add(new VersionProfile(id, (String) map.get("name"), Pattern.compile((String) map.get("subject"), Pattern.CASE_INSENSITIVE),
 						new LinkedHashSet<>(strings(map.get("extraSubjectWords"))), map.get("answerVersion") == null ? null : Pattern.compile((String) map.get("answerVersion"), Pattern.CASE_INSENSITIVE),
 						(String) map.get("evidenceProduct"), strings(map.get("versionSources")), strings(map.get("docsHosts")), strings(map.get("releaseUrlHints")),
-						strings(map.get("rejectUrlHints")), strings(map.get("scopedUrls")).stream().map(Pattern::compile).toList(), (String) map.get("wikipediaArticle")));
+						strings(map.get("rejectUrlHints")), strings(map.get("scopedUrls")).stream().map(Pattern::compile).toList(), (String) map.get("wikipediaArticle"),
+						map.get("releaseCadenceMonths") == null ? null : ((Number) map.get("releaseCadenceMonths")).intValue()));
 			} catch (RuntimeException exception) {
 				throw new IllegalStateException("Invalid version profile '" + id + "' in " + RESOURCE + ": " + exception.getMessage(), exception);
 			}

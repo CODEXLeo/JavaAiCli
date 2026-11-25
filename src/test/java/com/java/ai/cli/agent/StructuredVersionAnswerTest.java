@@ -530,12 +530,8 @@ class StructuredVersionAnswerTest {
 		assertTrue(answer.contains("https://en.wikipedia.org/wiki/Android_(operating_system)"), "the source link must keep its closing parenthesis: " + answer);
 	}
 
-	@Test
-	void androidSearchesWikipediaForTheArticleWithTheInfobox() {
-		// 2026-11-25 18:51, real searches: both returned "Android version history" (no "Latest release"
-		// infobox), never "Android (operating system)". The app fetched the history page and refused.
-		List<String> queries = new java.util.ArrayList<>();
-		List<String> fetched = new java.util.ArrayList<>();
+	/** Replays "Android latest version" from 2026-11-25 18:51: both searches returned only "Android version history". */
+	private static String android1851(boolean articleAddressWorks, List<String> queries, List<String> fetched) {
 		String features = "https://www.android.com/articles/android-16-features";
 		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
 		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
@@ -547,8 +543,9 @@ class StructuredVersionAnswerTest {
 			String args = call.argumentsJson();
 			queries.add(args);
 			if (args.contains("site:en.wikipedia.org")) {
-				return "Search engine: test\nQuery: q\nResults: 2\n\n1. Android version history - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_version_history\n\n"
-						+ "2. Android (operating system) - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_(operating_system)";
+				// As if the article had been renamed: the old address fails, the search finds the new title.
+				return "Search engine: test\nQuery: q\nResults: 2\n\n1. Android - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_(disambiguation)\n\n"
+						+ "2. Android (mobile operating system) - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_(mobile_operating_system)";
 			}
 			if (args.contains("site:")) {
 				return "Search engine: test\nQuery: q\nResults: 0\n\nNo results.";
@@ -560,7 +557,13 @@ class StructuredVersionAnswerTest {
 			String args = call.argumentsJson();
 			fetched.add(args);
 			if (args.contains("Android_(operating_system)")) {
+				if (!articleAddressWorks) {
+					return "URL: https://en.wikipedia.org/wiki/Android_(operating_system)\nHTTP status: 404\nContent-Type: text/html\n\nNot found";
+				}
 				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia.txt");
+			}
+			if (args.contains("Android_(mobile_operating_system)")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia.txt").replace("wiki/Android_(operating_system)", "wiki/Android_(mobile_operating_system)");
 			}
 			if (args.contains("Android_version_history")) {
 				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia-version-history.txt");
@@ -572,10 +575,43 @@ class StructuredVersionAnswerTest {
 		});
 		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
 				new PrivacyFilter());
-		String answer = agent.chat("Android latest version");
+		return agent.chat("Android latest version");
+	}
+
+	@Test
+	void androidFetchesTheArticleNamedInItsProfile() {
+		// 18:51 and 19:09 the searches never returned "Android (operating system)"; the app refused.
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String answer = android1851(true, queries, fetched);
 		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertTrue(fetched.stream().anyMatch(url -> url.contains("Android_(operating_system)")), fetched.toString());
+		assertTrue(queries.stream().noneMatch(query -> query.contains("site:en.wikipedia.org")), "no search needed when the address works: " + queries);
+		assertEquals(1, queries.stream().filter(query -> query.contains("\\\"Android 17\\\" stable release site:9to5google.com")).count(),
+				"one confirming news search, not repeated: " + queries);
+	}
+
+	@Test
+	void androidSearchesForTheArticleWhenItsAddressFails() {
+		// A renamed article: the profile's address answers 404, a search finds it.
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String answer = android1851(false, queries, fetched);
 		assertTrue(queries.stream().anyMatch(query -> query.contains("site:en.wikipedia.org \\\"Android (operating system)\\\"")), queries.toString());
-		assertTrue(queries.stream().anyMatch(query -> query.contains("site:9to5google.com")), "a confirming news search must still come first: " + queries);
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+	}
+
+	@Test
+	void anOldReleaseDateGetsANoteAndARecentOneDoesNot() {
+		com.java.ai.cli.version.VersionProfile android = com.java.ai.cli.version.VersionProfiles.detect("Android latest version").profile();
+		assertEquals("", AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2026, 11, 25)), "5 months: no note");
+		assertEquals("", AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 7, 15)), "13 months exactly: still within the margin");
+		String late = AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 8, 20));
+		assertTrue(late.startsWith(" That release is over a year old, longer than Android's usual yearly gap"), late);
+		assertTrue(AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2029, 1, 1)).contains("2 years old"));
+		assertEquals("", AgentLoop.cadenceNote(com.java.ai.cli.version.VersionProfiles.detect("Python latest version").profile(), "October 1, 2020", java.time.LocalDate.of(2026, 11, 25)),
+				"no cadence in the profile: no note");
+		assertEquals("", AgentLoop.cadenceNote(android, "sometime in 2026", java.time.LocalDate.of(2028, 1, 1)), "unreadable date: no note");
 	}
 
 	@Test
@@ -619,6 +655,7 @@ class StructuredVersionAnswerTest {
 		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(operating_system)"));
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"), "a disambiguation page (2026-11-25 19:09)");
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(disambiguation)"));
+		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(mobile_operating_system)"), "a renamed article");
 		assertFalse(AgentLoop.isMainWikipediaArticle(com.java.ai.cli.version.VersionProfiles.detect("Python latest version"),
 				"https://en.wikipedia.org/wiki/Python_(programming_language)"), "no article named for Python");
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_version_history"));
