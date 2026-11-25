@@ -36,9 +36,18 @@ import java.util.regex.Pattern;
  *                           (archives, API docs, early access)
  * @param scopedUrlPatterns  product-specific URLs that describe one release line
  *                           only, in addition to the generic rule
+ * @param wikipediaArticle   title of the product's English Wikipedia article
+ *                           whose infobox has a "Latest release" field
+ *                           ("Android (operating system)"); null when none is
+ *                           used
  */
 public record VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
-		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns) {
+		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns, String wikipediaArticle) {
+
+	public VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
+			List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns) {
+		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null);
+	}
 
 	public VersionProfile {
 		Objects.requireNonNull(id, "id");

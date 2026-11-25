@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version.",
+  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, looked up when nothing else establishes the version.",
   "profiles": [
     {
       "id": "java",
@@ -88,7 +88,7 @@
         "release"
       ],
       "rejectUrlHints": [],
-      "scopedUrls": []
+      "scopedUrls": ["/downloads/release/"]
     },
     {
       "id": "android",
@@ -115,7 +115,8 @@
         "/kotlin/",
         "/studio/"
       ],
-      "scopedUrls": []
+      "scopedUrls": [],
+      "wikipediaArticle": "Android (operating system)"
     },
     {
       "id": "windows",

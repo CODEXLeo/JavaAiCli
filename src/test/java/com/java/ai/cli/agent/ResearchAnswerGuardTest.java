@@ -12,6 +12,45 @@ import com.java.ai.cli.model.Message;
 
 class ResearchAnswerGuardTest {
 
+	private static String researchPage(String name) {
+		try (java.io.InputStream in = ResearchAnswerGuardTest.class.getResourceAsStream("/research-pages/" + name)) {
+			return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+		} catch (java.io.IOException exception) {
+			throw new java.io.UncheckedIOException(exception);
+		}
+	}
+
+	/*
+	 * 2026-11-25, real Britannica page: "(born January 23, 1897, Cuttack ... —died
+	 * August 18, 1945?, ...)". The death date counted as a second birth date and the
+	 * answer was "conflicting birth-date claims".
+	 */
+	@Test
+	void aDeathDateInTheSameSentenceIsNotABirthDate() {
+		String answer = ResearchAnswerGuard.guard("Netaji Subhash Chandra Bose birthday", "He was born in 1897.", List.of(Message.tool(researchPage("netaji-britannica.txt"))));
+		assertTrue(answer.startsWith("The fetched source explicitly supports the birth date as **23 January 1897**"), answer);
+	}
+
+	@Test
+	void aBirthDateMustFollowItsOwnMarker() {
+		String text = "Subhas Chandra Bose (born January 23, 1897, Cuttack, Orissa [now Odisha], India—died August 18, 1945?, Taihoku City)";
+		assertTrue(ResearchAnswerGuard.followsBirthMarker(text, text.indexOf("January 23")));
+		assertFalse(ResearchAnswerGuard.followsBirthMarker(text, text.indexOf("August 18")));
+		String placed = "James Gosling was born in Calgary, Alberta, on May 19, 1955.";
+		assertTrue(ResearchAnswerGuard.followsBirthMarker(placed, placed.indexOf("May 19")));
+		String quickFacts = "Born: January 23, 1897, Cuttack Died: August 18, 1945";
+		assertFalse(ResearchAnswerGuard.followsBirthMarker(quickFacts, quickFacts.indexOf("August 18")));
+	}
+
+	@Test
+	void aRealConflictNamesEachDateAndItsSource() {
+		String a = "URL: https://www.britannica.com/biography/Example-Person\nHTTP status: 200\nTitle: Example Person | Britannica\n\nExample Person (born March 1, 1900) was a writer.";
+		String b = "URL: https://en.wikipedia.org/wiki/Example_Person\nHTTP status: 200\nTitle: Example Person - Wikipedia\n\nExample Person (born March 2, 1900) was a writer.";
+		String answer = ResearchAnswerGuard.guard("Example Person birthday", "", List.of(Message.tool(a), Message.tool(b)));
+		assertTrue(answer.contains("1 March 1900 (https://www.britannica.com/biography/Example-Person)") && answer.contains("2 March 1900 (https://en.wikipedia.org/wiki/Example_Person)"),
+				answer);
+	}
+
 	@Test
 	void recognizesReputableBirthDateReferenceAndGovernmentSources() {
 		assertTrue(ResearchAnswerGuard.isTrustedBirthDateSourceUrl("https://www.britannica.com/biography/Subhas-Chandra-Bose"));

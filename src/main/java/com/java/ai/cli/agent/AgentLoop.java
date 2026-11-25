@@ -1699,10 +1699,12 @@ public final class AgentLoop {
 			 */
 			VersionSubject subject = VersionProfiles.detect(question);
 			/*
-			 * Not for Java and C, which have an official source of their own (and C's
-			 * article has no "Latest release" field), nor when every search failed.
+			 * Only for products whose profile names the article (Android): 2026-11-25 19:09
+			 * "site:en.wikipedia.org Android" found only "Android (disambiguation)", and
+			 * 19:18 the Python lookup found articles without a "Latest release" field.
+			 * Not when every search failed.
 			 */
-			if (subject.isKnown() && !hasOfficialRecoveryQuery(question) && !researchEnforcement.searchedUrls.isEmpty()
+			if (subject.isKnown() && subject.profile().wikipediaArticle() != null && !researchEnforcement.searchedUrls.isEmpty()
 					&& !hasWikipediaInfobox(subject, currentTurnHistory(conversationHistory, turnStartIndex)) && researchBudget.grantWikipediaLookup()) {
 				logDebug("No fetched page has Wikipedia's infobox; searching Wikipedia for the " + subject.profile().displayName() + " article");
 				wikipediaArticleLookup = true;
@@ -1747,11 +1749,11 @@ public final class AgentLoop {
 	}
 
 	/**
-	 * The product's own Wikipedia article: /wiki/Android or /wiki/Android_(operating_system),
-	 * not /wiki/Android_version_history or /wiki/List_of_....
+	 * The article the product's profile names: /wiki/Android_(operating_system), not
+	 * /wiki/Android_(disambiguation), /wiki/Android or /wiki/Android_version_history.
 	 */
 	static boolean isMainWikipediaArticle(VersionSubject subject, String url) {
-		if (!subject.isKnown()) {
+		if (!subject.isKnown() || subject.profile().wikipediaArticle() == null) {
 			return false;
 		}
 		try {
@@ -1761,9 +1763,8 @@ public final class AgentLoop {
 			if (!host.endsWith("wikipedia.org") || !path.startsWith("/wiki/")) {
 				return false;
 			}
-			String title = java.net.URLDecoder.decode(path.substring("/wiki/".length()), java.nio.charset.StandardCharsets.UTF_8).replace('_', ' ').replaceAll("\\s*\\([^)]*\\)\\s*$", "")
-					.trim().toLowerCase(Locale.ROOT);
-			return title.equals(subject.profile().displayName().toLowerCase(Locale.ROOT)) || title.equals(Objects.requireNonNullElse(subject.productName(), "").toLowerCase(Locale.ROOT));
+			String title = java.net.URLDecoder.decode(path.substring("/wiki/".length()), java.nio.charset.StandardCharsets.UTF_8).replace('_', ' ').trim();
+			return title.equalsIgnoreCase(subject.profile().wikipediaArticle());
 		} catch (RuntimeException exception) {
 			return false;
 		}
@@ -2852,7 +2853,7 @@ public final class AgentLoop {
 			return limitQuery(topic + " final result match report");
 		}
 		if (wikipediaArticleLookup) {
-			return "site:en.wikipedia.org " + VersionProfiles.detect(question).profile().displayName();
+			return "site:en.wikipedia.org \"" + VersionProfiles.detect(question).profile().wikipediaArticle() + "\"";
 		}
 		if (preferIndependentReports) {
 			/*

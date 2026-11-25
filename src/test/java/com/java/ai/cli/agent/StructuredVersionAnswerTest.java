@@ -574,15 +574,53 @@ class StructuredVersionAnswerTest {
 				new PrivacyFilter());
 		String answer = agent.chat("Android latest version");
 		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
-		assertTrue(queries.stream().anyMatch(query -> query.contains("site:en.wikipedia.org Android")), queries.toString());
+		assertTrue(queries.stream().anyMatch(query -> query.contains("site:en.wikipedia.org \\\"Android (operating system)\\\"")), queries.toString());
 		assertTrue(queries.stream().anyMatch(query -> query.contains("site:9to5google.com")), "a confirming news search must still come first: " + queries);
+	}
+
+	@Test
+	void pythonIsReadFromTheDownloadsPageNotASingleReleasePage() {
+		// 2026-11-25 19:18, real search results: release pages for 3.13.17, 3.14.0 and 3.15.0 came before
+		// python.org/downloads/. The app fetched python-31317, the model fetched python-3150, and
+		// "The stable release of Python 3.15.0" was accepted; python.org/downloads/ offered 3.15.2.
+		List<String> fetched = new java.util.ArrayList<>();
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
+		case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"Python latest version\"}")));
+		case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("f1", "web_fetch", "{\"url\":\"https://www.python.org/downloads/release/python-3150/\"}")));
+		default -> new ModelResponse("\"The stable release of Python 3.15.0\"");
+		});
+		Tool search = tool("web_search", call -> com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("python-search-1918.txt"));
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			fetched.add(args);
+			if (args.contains("python-31317")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("python-release-31317.txt");
+			}
+			if (args.contains("python-3150")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("python-release-3150.txt");
+			}
+			if (args.matches(".*python\\.org/downloads/?\\\".*")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("python-downloads.txt");
+			}
+			return "URL: https://example.com/\nHTTP status: 404\nContent-Type: text/html\n\nNot found";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Python latest version");
+		assertTrue(answer.contains("Python 3.15.2") && !answer.contains("3.15.0"), answer + "\nfetched=" + fetched);
+		// The model chose python-3150 itself; the application's own fetches skip single-release pages.
+		assertFalse(fetched.stream().anyMatch(url -> url.contains("python-31317")), "the application fetched a single-release page: " + fetched);
 	}
 
 	@Test
 	void onlyTheProductsOwnWikipediaArticleCounts() {
 		com.java.ai.cli.version.VersionSubject android = com.java.ai.cli.version.VersionProfiles.detect("Android latest version");
 		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(operating_system)"));
-		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"));
+		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"), "a disambiguation page (2026-11-25 19:09)");
+		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(disambiguation)"));
+		assertFalse(AgentLoop.isMainWikipediaArticle(com.java.ai.cli.version.VersionProfiles.detect("Python latest version"),
+				"https://en.wikipedia.org/wiki/Python_(programming_language)"), "no article named for Python");
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_version_history"));
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/List_of_Android_smartphones"));
 		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://www.android.com/wiki/Android"));

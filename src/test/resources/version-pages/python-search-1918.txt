@@ -1,0 +1,27 @@
+Primary search engine: google
+Fallback search engine: searxng
+Fallback used: yes
+
+Search engine: searxng
+Query: Python latest version
+Results: 5
+
+1. Python Release Python 3.13.17 | Python.org
+URL: https://www.python.org/downloads/release/python-31317/
+Snippet: Python 3.15 is now the latest feature release series of Python 3. Get the latest release of 3.15.x here. Security content in this release This release upgrades the embedded pip to 26.2.2, to upgrade its copy of certifi to 2026.10.19, to address the eMudhra / emSign CA certificate security incident.
+
+2. Python Releases for Windows | Python.org
+URL: https://www.python.org/downloads/windows/
+Snippet: Python Releases for Windows. Latest Python install manager - Python install manager 26.4 · Latest Python 3 Release - Python 3.15.2. Stable Releases. Python 3.14 ...
+
+3. Python Release Python 3.14.0 | Python.org
+URL: https://www.python.org/downloads/release/python-3140/
+Snippet: This is the stable release of Python 3.14.0 Python 3.14.0 is the newest major release of the Python programming language, and it contains many new features and optimisations compared to Python 3.13.
+
+4. Python Release Python 3.15.0 | Python.org
+URL: https://www.python.org/downloads/release/python-3150/
+Snippet: This is the stable release of Python 3.15.0 Python 3.15.0 is the newest major release of the Python programming language, and it contains many new features and optimisations compared to Python 3.14, in 5,643 commits from 1,012 contributors.
+
+5. Download Python | Python.org
+URL: https://www.python.org/downloads/
+Snippet: Starting with the Python 3.11.0, Python 3.10.7, and Python 3.9.14 releases, CPython release artifacts are signed with Sigstore. See our dedicated Sigstore Information page for how it works.

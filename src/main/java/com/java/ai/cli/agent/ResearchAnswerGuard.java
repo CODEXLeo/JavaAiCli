@@ -83,7 +83,8 @@ public final class ResearchAnswerGuard {
 	}
 
 	private static String guardBirthDate(String question, String answer, List<Message> history) {
-		Map<String, String> dates = findSupportedBirthDates(question, history);
+		Map<String, String> dateSources = new LinkedHashMap<>();
+		Map<String, String> dates = findSupportedBirthDates(question, history, dateSources);
 		String sources = sourceSection(answer);
 
 		if (dates.size() == 1) {
@@ -92,7 +93,15 @@ public final class ResearchAnswerGuard {
 		}
 
 		if (dates.size() > 1) {
-			return "I found conflicting explicit birth-date claims in the " + "fetched evidence, so I cannot safely confirm one exact " + "date." + sources;
+			/*
+			 * Name each date and its page: a follow-up ("what conflicting?") gets no tools,
+			 * and on 2026-11-25 the model invented three dates for it.
+			 */
+			StringBuilder claims = new StringBuilder();
+			for (Map.Entry<String, String> date : dates.entrySet()) {
+				claims.append("\n- ").append(date.getValue()).append(" (").append(dateSources.getOrDefault(date.getKey(), "fetched page")).append(')');
+			}
+			return "I found conflicting explicit birth-date claims in the " + "fetched evidence, so I cannot safely confirm one exact " + "date:" + claims + sources;
 		}
 
 		/*
@@ -120,6 +129,35 @@ public final class ResearchAnswerGuard {
 	}
 
 	private static Map<String, String> findSupportedBirthDates(String question, List<Message> history) {
+		return findSupportedBirthDates(question, history, new LinkedHashMap<>());
+	}
+
+	/**
+	 * "Subhas Chandra Bose (born January 23, 1897, Cuttack ... —died August 18,
+	 * 1945?, ...)" (Britannica, 2026-11-25): the sentence says "born", so both dates
+	 * used to count and the answer was "conflicting birth-date claims". A date
+	 * counts only when a birth marker comes shortly before it, with no death marker
+	 * or other date in between.
+	 */
+	static boolean followsBirthMarker(String content, int dateStart) {
+		int from = Math.max(0, dateStart - 80);
+		String before = content.substring(from, dateStart);
+		Matcher marker = BIRTH_MARKER.matcher(before);
+		int lastEnd = -1;
+		while (marker.find()) {
+			lastEnd = marker.end();
+		}
+		if (lastEnd < 0) {
+			return false;
+		}
+		String between = before.substring(lastEnd);
+		return between.length() <= 50 && !DEATH_MARKER.matcher(between).find() && !DATE.matcher(between).find();
+	}
+
+	private static final Pattern BIRTH_MARKER = Pattern.compile("(?i)\\b(?:born|birth\\s*date|date\\s+of\\s+birth|birthday)\\b");
+	private static final Pattern DEATH_MARKER = Pattern.compile("(?i)\\b(?:died|death|d\\.)|[—–]");
+
+	private static Map<String, String> findSupportedBirthDates(String question, List<Message> history, Map<String, String> dateSources) {
 		Map<String, String> dates = new LinkedHashMap<>();
 
 		for (Message message : history) {
@@ -145,7 +183,7 @@ public final class ResearchAnswerGuard {
 				String candidate = dateMatcher.group();
 				String claimSentence = sentenceContext(content, dateMatcher.start(), dateMatcher.end());
 
-				if (!isDirectBirthDateClaim(claimSentence)) {
+				if (!isDirectBirthDateClaim(claimSentence) || !followsBirthMarker(content, dateMatcher.start())) {
 					continue;
 				}
 
@@ -161,6 +199,7 @@ public final class ResearchAnswerGuard {
 					continue;
 				}
 				dates.putIfAbsent(parsed.toString(), parsed.format(DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH)));
+				dateSources.putIfAbsent(parsed.toString(), fetchedUrl);
 			}
 		}
 

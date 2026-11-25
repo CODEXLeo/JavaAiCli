@@ -1,0 +1,23 @@
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Requested fact: the person's birth date or birthday.
+Answer that fact only. Do not substitute another biographical fact, such as the origin of a title.
+Search-result metadata alone does not verify the birth date. Fetch a relevant page and check its contents. If the fetched evidence does not state the date, say it could not be verified.
+
+Search engine: tavily
+Query: Netaji Subhash Chandra Bose birthday
+Results: 3
+
+1. Subhas Chandra Bose | Biography, Death, & Legacy | Britannica
+URL: https://www.britannica.com/biography/Subhas-Chandra-Bose
+Snippet: Subhas Chandra Bose (born January 23, 1897, Cuttack, Orissa \[now Odisha], India—died August 18, 1945?, Taihoku City, Formosa \[now Taipei, Taiwan]?) was an Indian revolutionary prominent in the Indian Independence Movement against British rule. Popularly known as Netaji, he led an armed force composed of former Indian prisoners of war and volunteers from the Indian expatriate community. The Indian National Army, as the force was called, was aligned with the Axis powers and opposed the Allied [...] Byname: Netaji (Hindi: “Respected Leader”) Died: August 18, 1945?, Taihoku City, Formosa \[now Taipei, Taiwan]? Founder: Forward Bloc Political Affiliation: Indian National Congress Preferred Sourcetells Google you trust our content, so our articles show up more often in your Google Search, Discover feed, and AI Overviews. verifiedCite Subhas Chandra Bose What is Subhas Chandra Bose known for? What was Subhas Chandra Bose’s education? What was Subhas Chandra Bose’s impact? [...] rejection of the commission’s conclusions, the findings fueled debate over his death. In addition, there have been requests to return Bose’s remains to India. January 23, his birth anniversary, is celebrated as Parakram Diwas (“Day of Valor”) across India.
+
+2. Subhas Chandra Bose - Wikipedia
+URL: https://en.wikipedia.org/wiki/Subhas_Chandra_Bose
+Snippet: In 2018, the Government of India renamed some islands in the Andaman and Nicobar Islands: Ross Island, Neil Island, and Havelock Island were renamed Netaji Subhas Chandra Bose Dweep, Shaheed Dweep, and Swaraj Dweep, respectively. In 2019, the Government of India inaugurated a museum on Netaji Subhash Chandra Bose and his INA at Red Fort, New Delhi. In 2021, the Government of India declared 23 January as Parakram Divas to commemorate the birth anniversary of Subhas Chandra Bose. Political party, [...] 177. ↑ Singh, Shiv Sahay (19 January 2021). "Political row over Centre's decision to celebrate Netaji's birth anniversary as Parakram Diwas". The Hindu. Archived from the original on 21 January 2021. Retrieved 23 January 2021. 178. ↑ Gaurav, Kunal (22 January 2022). "Subhas Chandra Bose 125th birth anniversary: Unveiling of Netaji's statue, floral tributes at Central Hall". Hindustan Times. Archived from the original on 10 March 2022. Retrieved 10 March 2022. [...] on the night of 17 January 1941, accompanied by his nephew Sisir Kumar Bose, later reaching Gomoh Railway Station (now Netaji Subhas Chandra Bose Gomoh Station) in the then state of Bihar (now Jharkhand), India.
+
+3. Netaji Jayanti - Wikipedia
+URL: https://en.wikipedia.org/wiki/Netaji_Jayanti
+Snippet: Netaji Jayanti or Netaji Subhas Chandra Bose Jayanti, officially known as Parakram Diwas[\[2\]](#cite_note-:8-2) or Parakram Divas (lit.'Day of Valour'), is a national event celebrated in India to mark the birthday of the prominent Indian freedom fighter Netaji Subhas Chandra Bose.[\[3\]](#cite_note-3)[\[4\]](#cite_note-4) It is celebrated annually on 23 January.[\[5\]](#cite_note-:4-5)[\[6\]](#cite_note-:3-6) He played a pivotal role in Indian independence movement. He was the head of Indian [...] 10. ↑ "Netaji Subhas Chandra Bose birth anniversary declared public holiday again in Jharkhand". The Statesman. 23 January 2020. Retrieved 5 November 2020. 11. ↑ "Subhash Chandra Bose Birthday 2022: Know About the Netaji Jayanti Which Is Celebrated As Deshprem Diwas". SA News Channel. 20 January 2022. Retrieved 20 January 2022. 12. ↑ "Desh Prem Divas – AIFB". Archived from the original on 18 January 2020. Retrieved 14 January 2021. [...] See also [ edit] References [ edit] 01. ↑ "Subhash Chandra Bose Birthday 2022: Know About the Netaji Jayanti Which Is Celebrated As Parakram Diwas". SA News Channel. 23 January 2022. Retrieved 20 January 2022. 02. 1 2 "Government announces 23rd January to be celebrated as "PARAKRAM DIWAS' every year | DD News". ddnews.gov.in. Retrieved 23 January 2021. 03. ↑ David Gellner (10 September 2009). Ethnic Activism and Civil Society in South Asia. SAGE Publications India. p. 37. ISBN 9788132104223.
