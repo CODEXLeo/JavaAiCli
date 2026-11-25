@@ -173,4 +173,13 @@ class FifaResultEvidenceTest {
 		};
 	}
 
+
+	@org.junit.jupiter.api.Test
+	void theTeamNameComesFromThePageTitleNotTheVenueBeforeIt() {
+		// Real inside.fifa.com page (2026-11-25): the body runs "...Champions in New York New Jersey Spain
+		// claim second FIFA World Cup title", which gave "New Jersey Spain won the 2026 FIFA World Cup".
+		String page = com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("fifa-inside-spain-crowned.txt");
+		org.junit.jupiter.api.Assertions.assertEquals("Spain",
+				AgentLoop.extractFifaWorldCupWinner("2026", "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey", page));
+	}
 }

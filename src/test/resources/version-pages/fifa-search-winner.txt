@@ -1,0 +1,11 @@
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: fifa worldcup winner 2026
+Results: 1
+
+1. FIFA World Cup Winners List 1930–2026 Complete History
+URL: https://www.sportpreferred.com/football/fifa/fifa-world-cup-winners-list-1930-2026/16624
+Snippet: Germany’s Miroslav Klose holds the record with 16 World Cup goals. Who won the FIFA World Cup 2026? Spain won the 2026 FIFA World Cup after defeating Argentina 1–0 after extra time in the final held at MetLife Stadium in East Rutherford, New Jersey. Ferran Torres scored the winning goal. Which player has won the most FIFA World Cups? Pelé is the only player to win three FIFA World Cup titles, achieving the feat with Brazil in 1958, 1962, and 1970. Where was the 2026 FIFA World Cup final played? [...] The FIFA World Cup has crowned football’s world champion since 1930 and remains the sport’s biggest international competition. Across 22 completed editions, only eight nations have lifted the trophy, while generations of legendary players have shaped the tournament’s rich legacy. The 2026 FIFA World Cup in the United States, Canada, and Mexico introduced a new 48-team format and concluded with Spain becoming world champions for the second time in history after defeating Argentina in the final. [...] | 1998 | France | France | Brazil | 3–0 | | 2002 | South Korea/Japan | Brazil | Germany | 2–0 | | 2006 | Germany | Italy | France | 1–1 (5–3 pens) | | 2010 | South Africa | Spain | Netherlands | 1–0 (AET) | | 2014 | Brazil | Germany | Argentina | 1–0 (AET) | | 2018 | Russia | France | Croatia | 4–2 | | 2022 | Qatar | Argentina | France | 3–3 (4–2 pens) | | 2026 | United States, Canada, Mexico | Spain | Argentina | 1–0 (AET) | FIFA World Cup Titles by Country

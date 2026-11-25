@@ -20,7 +20,7 @@ public final class OllamaLocalModel implements ChatModel {
 
 		this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
 
-		this.support = new OllamaModelSupport(configuration.localBaseUrl(), configuration.localModel(), null);
+		this.support = new OllamaModelSupport(configuration.localBaseUrl(), configuration.localModel(), null, configuration.contextLength());
 	}
 
 	@Override

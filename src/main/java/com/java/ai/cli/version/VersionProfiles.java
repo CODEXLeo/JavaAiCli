@@ -336,6 +336,43 @@ public final class VersionProfiles {
 	}
 
 	/**
+	 * A page for one release series of the product, named product-number:
+	 * gcc.gnu.org/gcc-16/ ("GCC 16 Release Series"). It lists 16.1 and 16.2, but
+	 * cannot show that no GCC 17 exists, so it never proves the latest version.
+	 * A blog slug right after a date (/2026/11/12/rust-1.100.0/) is an
+	 * announcement, not a series page, and is not matched.
+	 */
+	public static boolean isSeriesPageUrl(String url, VersionSubject subject) {
+		VersionProfile.ParsedUrl parsed = VersionProfile.ParsedUrl.of(url);
+		// Registered products declare their own scoped URLs (scopedUrls); this is for the rest.
+		// ("windows-11" is a product page, not a series page, so the rule stays out of profiles.)
+		if (parsed == null || subject == null || subject.isKnown()) {
+			return false;
+		}
+		String product = String.join("-", subject.productTokens());
+		if (product.isBlank()) {
+			return false;
+		}
+		Pattern series = Pattern.compile("(?i)" + Pattern.quote(product) + "-v?\\d+(?:\\.\\d+)?");
+		boolean afterDate = false;
+		for (String rawSegment : parsed.path().split("/")) {
+			String segment = rawSegment.replaceFirst("\\.html?$", "");
+			if (segment.isEmpty()) {
+				continue;
+			}
+			if (YEAR_SEGMENT.matcher(segment).matches() || (afterDate && segment.matches("\\d{1,2}"))) {
+				afterDate = true;
+				continue;
+			}
+			if (!afterDate && series.matcher(segment).matches()) {
+				return true;
+			}
+			afterDate = false;
+		}
+		return false;
+	}
+
+	/**
 	 * True when a page plausibly comes from the product itself. Registered
 	 * products use their version sources; others need the product name in the
 	 * host (rust-lang.org, kotlinlang.org, pandas.pydata.org), in the GitHub

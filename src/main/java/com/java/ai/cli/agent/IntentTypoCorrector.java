@@ -29,9 +29,16 @@ import java.util.regex.Pattern;
  */
 public final class IntentTypoCorrector {
 
-	private static final List<String> VOCABULARY = List.of("latest", "current", "newest", "version", "versions", "release", "released", "releases");
+	/*
+	 * "winner" and "champion" decide whether a dated question is about an event
+	 * after the model's training period. "Fifa 2026 worldcup winer" (2026-11-25) got
+	 * no research and the model answered from 2023 memory ("held in Qatar").
+	 */
+	private static final List<String> VOCABULARY = List.of("latest", "current", "newest", "version", "versions", "release", "released", "releases", "winner", "winners", "champion",
+			"champions");
 	/* Real English words that are exactly one edit away from a vocabulary word. */
-	private static final Set<String> PROTECTED = Set.of("latent", "latter", "lasted", "currant", "currents", "currency", "reverse", "relapse");
+	private static final Set<String> PROTECTED = Set.of("latent", "latter", "lasted", "currant", "currents", "currency", "reverse", "relapse", "winter", "winters", "winder", "winders",
+			"wiener", "wieners", "winger", "wingers", "winier", "whiner", "whiners", "champing");
 	private static final Pattern WORD = Pattern.compile("\\p{L}+");
 
 	private IntentTypoCorrector() {

@@ -64,6 +64,14 @@ class OllamaModelSupportTest {
 	}
 
 	@Test
+	void contextLengthIsSentAsNumCtxOnlyWhenConfigured() {
+		new OllamaModelSupport(baseUrl(), "test-model", null, 8192).chat(List.of(Message.user("hello")), List.of());
+		assertTrue(requestBody.get().contains("\"options\":{\"num_ctx\":8192}"), requestBody.get());
+		new OllamaModelSupport(baseUrl(), "test-model", null).chat(List.of(Message.user("hello")), List.of());
+		assertTrue(!requestBody.get().contains("num_ctx"), requestBody.get());
+	}
+
+	@Test
 	void streamingChatShouldEmitIncrementalTextAndReturnCompleteResponse() {
 		OllamaModelSupport support = new OllamaModelSupport(baseUrl(), "test-model", "test-key");
 		List<String> chunks = new ArrayList<>();

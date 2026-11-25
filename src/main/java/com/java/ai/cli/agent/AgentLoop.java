@@ -27,6 +27,7 @@ import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
 import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.version.LtsEvidence;
 import com.java.ai.cli.version.StructuredVersionEvidence;
 import com.java.ai.cli.version.VersionProfile;
 import com.java.ai.cli.version.VersionProfiles;
@@ -83,7 +84,14 @@ public final class AgentLoop {
 	 * turn in which no tool ran.
 	 */
 	private static final Pattern APP_FOOTER_START = Pattern.compile("(?m)^(?:" + Pattern.quote(APP_SOURCES_HEADER) + "|Sources inspected:|Sources collected \\(not yet verified)");
-	private static final Pattern FABRICATED_PROVENANCE = Pattern.compile("(?i)" + Pattern.quote(APP_SOURCES_HEADER) + "|pages fetched and inspected\\s*\\(\\d+\\)|distinct search results returned\\s*\\(\\d+\\)");
+	/*
+	 * Also "Source: https://..." lines and the app's evidence wording ("is the latest
+	 * current release"): on 2026-11-24, asked "What about others", qwen2.5-coder:3b
+	 * imitated earlier evidence-built answers with no tool call at all and invented
+	 * "Spring Boot 3.0.4 ... Source: https://spring.io/projects/spring-boot".
+	 */
+	private static final Pattern FABRICATED_PROVENANCE = Pattern.compile("(?im)" + Pattern.quote(APP_SOURCES_HEADER)
+			+ "|pages fetched and inspected\\s*\\(\\d+\\)|distinct search results returned\\s*\\(\\d+\\)|^\\s*Sources?:[^\\n]*https?://|\\bis the latest current release\\b");
 
 	/**
 	 * Year-specific outcomes require research when the year is beyond the selected
@@ -91,8 +99,50 @@ public final class AgentLoop {
 	 * -Djava-ai-cli.model.knowledge-cutoff-year=YYYY or
 	 * AI_MODEL_KNOWLEDGE_CUTOFF_YEAR to match the selected model.
 	 */
-	private static boolean isCurrentEventQuestion(String question) {
+	/*
+	 * A specific date: "November 18 2026", "18 November 2026", "Nov. 18, 2026",
+	 * "2026-11-18", "as of March 2027", "on November 2026".
+	 */
+	private static final String MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+	private static final Pattern DATED_REFERENCE = Pattern.compile("(?i)\\b(?:" + MONTH + "\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+((?:19|20)\\d{2})|\\d{1,2}(?:st|nd|rd|th)?\\s+" + MONTH
+			+ ",?\\s+((?:19|20)\\d{2})|((?:19|20)\\d{2})-\\d{2}-\\d{2}|(?:as\\s+of|on|by|since|in)\\s+" + MONTH + ",?\\s+((?:19|20)\\d{2}))\\b");
+	private static final Pattern WRITING_TASK = Pattern.compile("(?i)^\\s*(?:please\\s+)?(?:write|draft|compose|create|generate|make|translate|summari[sz]e|rewrite|plan|schedule|remind)\\b");
+
+	/**
+	 * "How far away is Voyager 1 from Earth on November 18 2026": a question about a
+	 * specific date after the model's training period needs research, whatever the
+	 * topic. On 2026-11-25 it was answered three times from 2023 memory ("13.05 billion
+	 * km") because no event word ("winner", "result") was present. Writing tasks that
+	 * merely mention a date ("write a reminder for December 5 2026") are not questions
+	 * and are left alone.
+	 */
+	static boolean isDatedQuestionAfterCutoff(String question) {
+		String text = Objects.requireNonNullElse(question, "").strip();
+		// A noun phrase counts too ("Voyager 1 distance on November 19 2026", 2026-11-25); only writing tasks are excluded.
+		if (WRITING_TASK.matcher(text).find()) {
+			return false;
+		}
+		int cutoff = modelKnowledgeCutoffYear();
+		int currentYear = java.time.Year.now().getValue();
+		Matcher dated = DATED_REFERENCE.matcher(text);
+		while (dated.find()) {
+			for (int group = 1; group <= dated.groupCount(); group++) {
+				if (dated.group(group) != null) {
+					int year = Integer.parseInt(dated.group(group));
+					if (year > cutoff || year >= currentYear) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	static boolean isCurrentEventQuestion(String question) {
 		String normalized = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
+		if (isDatedQuestionAfterCutoff(question)) {
+			return true;
+		}
 		if (!ResearchEnforcementState.CURRENT_EVENT_REQUEST.matcher(normalized).matches()) {
 			return false;
 		}
@@ -225,12 +275,29 @@ public final class AgentLoop {
 			return new ModelResponse(identityResponse);
 		}
 		boolean duplicateToolCallSeen = false;
+		boolean researchStalled = false;
+		int stalledResearchIterations = 0;
 		boolean researchSynthesisRetryUsed = false;
 		boolean groundedSynthesisRetryUsed = false;
 		int consecutivePrematureFinals = 0;
 		logDebug("Starting agent turn; maxIterations=" + maxIterations);
 		for (int iteration = 1; iteration <= maxIterations; iteration++) {
-			List<Message> messages = new ArrayList<>(buildModelMessages(conversationHistory, turnStartIndex));
+			List<Message> messages;
+			if (compactSynthesisNext && isLocalModel() && conversationHistory.size() > turnStartIndex) {
+				/*
+				 * Voyager, 2026-11-25: the grounding retry prompt (holding the EarthSky passage
+				 * with "16.1 billion miles") was appended to the whole turn: system prompt,
+				 * search results, both pages and the rejected answer, about 35,000 characters,
+				 * more than num_ctx 8192 holds. Send the earlier conversation and the retry
+				 * prompt alone; it carries the evidence itself.
+				 */
+				messages = new ArrayList<>(buildModelMessages(List.copyOf(conversationHistory.subList(0, turnStartIndex)), turnStartIndex));
+				messages.add(conversationHistory.get(conversationHistory.size() - 1));
+				logDebug("Synthesis retry: sending the retry prompt without the turn's tool history (local model)");
+			} else {
+				messages = new ArrayList<>(buildModelMessages(conversationHistory, turnStartIndex));
+			}
+			compactSynthesisNext = false;
 			if (researchBudget.hasConflictingEvidence()) {
 				messages.add(Message.user("Research integrity warning: fetched pages contain conflicting current-release claims (" + researchBudget.conflictingClaimsSummary()
 						+ "). Do not present either claim as verified. " + "If the remaining research budget permits, seek another authoritative source to resolve the conflict. "
@@ -286,6 +353,16 @@ public final class AgentLoop {
 							if (deterministic != null) {
 								return deterministic;
 							}
+							/*
+							 * The pages fetched so far do not establish the version (Android: Google's
+							 * pages still say "Beta"). Fetch independent reports instead; two must agree.
+							 * One extra fetch is granted for this, once.
+							 */
+							deterministic = independentReportsStage(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, handler,
+									turnStartIndex);
+							if (deterministic != null) {
+								return deterministic;
+							}
 						}
 						if (isFifaWorldCupWinnerQuestion(researchQuestion)) {
 							ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
@@ -296,7 +373,7 @@ public final class AgentLoop {
 							 * One news site is not enough on its own: fetch one more independent
 							 * report while the fetch budget allows, then check agreement again.
 							 */
-							if (researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+							if (researchBudget.fetchCount() < researchBudget.maxFetches()) {
 								researchBudget.markLastSearchAsInsufficient();
 								if (recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
 									eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
@@ -309,6 +386,14 @@ public final class AgentLoop {
 						logDebug("Research recovery: required source fetched; returning to selected model for synthesis");
 						continue;
 					}
+					if (researchEnforcement.isCurrentVersionQuestion()) {
+						// The official pages could not be fetched or established nothing: try independent reports.
+						ModelResponse reported = independentReportsStage(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement,
+								handler, turnStartIndex);
+						if (reported != null) {
+							return reported;
+						}
+					}
 					logDebug("Research recovery exhausted its permitted steps without a qualifying fetch");
 					return researchLimitationResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), researchFailureState, researchEnforcement, handler);
 				}
@@ -318,8 +403,20 @@ public final class AgentLoop {
 				 * It returns null when the pages don't establish the version, and then the
 				 * model's answer is handled (and later guarded) exactly as before.
 				 */
-				if (researchEnforcement.isCurrentVersionQuestion() && researchEnforcement.successfulFetch()) {
+				// Any attempted fetch: a page with no version on it (source.android.com/docs) is not a
+				// "successful" fetch, and that is exactly when independent reports are needed.
+				if (researchEnforcement.isCurrentVersionQuestion() && (researchEnforcement.successfulFetch() || !researchEnforcement.fetchAttemptedUrls.isEmpty())) {
 					ModelResponse deterministic = deterministicCurrentVersionResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+					if (deterministic != null) {
+						return deterministic;
+					}
+					/*
+					 * Android on 2026-11-24: the model chose its own searches and fetches, fetched
+					 * source.android.com/docs (no version) and answered from memory. The
+					 * independent-reports stage only ran when the app drove the research.
+					 */
+					deterministic = independentReportsStage(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement,
+							handler, turnStartIndex);
 					if (deterministic != null) {
 						return deterministic;
 					}
@@ -336,7 +433,7 @@ public final class AgentLoop {
 					if (evidenceAnswer != null) {
 						return evidenceAnswer;
 					}
-					if (isEventVerificationRefusal(candidateFinal) && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+					if (isEventVerificationRefusal(candidateFinal) && researchBudget.fetchCount() < researchBudget.maxFetches()) {
 						researchBudget.markLastSearchAsInsufficient();
 						if (recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
 							continue;
@@ -421,7 +518,8 @@ public final class AgentLoop {
 						}
 						return researchLimitationResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), researchFailureState, researchEnforcement, handler);
 					}
-					String stripped = stripApplicationFooter(candidateFinal);
+					// Invented "Source: https://..." lines go too: no page was fetched.
+					String stripped = stripApplicationFooter(candidateFinal).replaceAll("(?im)^\\s*Sources?:[^\\n]*https?://[^\\n]*$\\R?", "").trim();
 					String cleaned = (stripped.isBlank() ? "I couldn't produce a verified answer." : stripped)
 							+ "\n\nNote: no web research was performed for this answer; it comes from the model's built-in knowledge and may be outdated.";
 					ModelResponse cleanedResponse = storeFinalResponse(new ModelResponse(cleaned), conversationHistory, researchFailureState, null);
@@ -442,6 +540,7 @@ public final class AgentLoop {
 						researchSynthesisRetryUsed = true;
 						conversationHistory.add(Message.assistant(candidateFinal));
 						conversationHistory.add(Message.user(buildResearchSynthesisRetryPrompt(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex))));
+						compactSynthesisNext = true;
 						logDebug("Research synthesis recovery: retrying once after generic refusal");
 						continue;
 					}
@@ -455,6 +554,11 @@ public final class AgentLoop {
 				 */
 				if (researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion()
 						&& hasUnsupportedTimeSensitiveClaims(researchQuestion, candidateFinal, currentTurnHistory(conversationHistory, turnStartIndex))) {
+					/*
+					 * 2026-11-25: two Voyager answers were rejected and the log did not say what
+					 * the model wrote or which claim failed, so the cause could not be found.
+					 */
+					logDebug("Research grounding safeguard: " + unsupportedClaimReason + "; rejected answer=\"" + abbreviateForLog(candidateFinal) + "\"");
 					if (!groundedSynthesisRetryUsed && iteration < maxIterations) {
 						groundedSynthesisRetryUsed = true;
 						conversationHistory.add(Message.assistant(candidateFinal));
@@ -464,14 +568,31 @@ public final class AgentLoop {
 						 * candidate/source before retrying synthesis.
 						 */
 						researchBudget.markLastSearchAsInsufficient();
-						if (researchBudget.followUpSearchAllowed() && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+						if (researchBudget.followUpSearchAllowed() && researchBudget.fetchCount() < researchBudget.maxFetches()) {
+							int fetchAttemptsBefore = researchBudget.fetchAttempts();
 							boolean supplementalAttempted = recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState,
 									researchEnforcement);
+							/*
+							 * The recovery can stop after its search: the new results count as
+							 * evidence, so it never fetches one. 2026-11-25: the search found FIFA's
+							 * final report, CBS, BBC and NPR, and none was fetched. Fetch from them now.
+							 */
+							if (supplementalAttempted && researchBudget.fetchAttempts() == fetchAttemptsBefore && researchBudget.fetchCount() < researchBudget.maxFetches()) {
+								researchBudget.markLastSearchAsInsufficient();
+								recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+							}
 							if (supplementalAttempted) {
 								logDebug("Research evidence recovery: inspected another " + "candidate/source after the first fetched " + "page failed claim validation");
+								if (isFifaWorldCupWinnerQuestion(researchQuestion)) {
+									ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+									if (eventAnswer != null) {
+										return eventAnswer;
+									}
+								}
 							}
 						}
 						conversationHistory.add(Message.user(buildGroundedSynthesisRetryPrompt(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex))));
+						compactSynthesisNext = true;
 						logDebug("Research grounding safeguard: rejected unsupported " + "current-fact claims; retrying synthesis once");
 						continue;
 					}
@@ -498,7 +619,7 @@ public final class AgentLoop {
 					 * cannot support the requested current fact. The recovery path may fetch only
 					 * URLs returned by an executed web_search call.
 					 */
-					if (researchBudget.searchCount() < ResearchBudget.MAX_SEARCHES && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+					if (researchBudget.searchCount() < researchBudget.maxSearches() && researchBudget.fetchCount() < researchBudget.maxFetches()) {
 						researchBudget.markLastSearchAsInsufficient();
 						if (recoverRequiredResearch(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
 							continue;
@@ -560,7 +681,48 @@ public final class AgentLoop {
 				effectiveToolCalls.add(normalizeSearchToolCall(requestedToolCall, researchEnforcement, researchBudget, iteration));
 			}
 			conversationHistory.add(Message.assistant(filteredAssistantContent, effectiveToolCalls));
-			duplicateToolCallSeen |= executeToolCalls(effectiveToolCalls, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+			int searchesBeforeCalls = researchBudget.searchCount();
+			int fetchAttemptsBeforeCalls = researchBudget.fetchAttempts();
+			boolean duplicateThisIteration = executeToolCalls(effectiveToolCalls, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+			duplicateToolCallSeen |= duplicateThisIteration;
+			/*
+			 * "Android latest version", 2026-11-24: both searches returned no official
+			 * page, then qwen2.5-coder:3b repeated the same blocked search for six
+			 * iterations. Repeating a blocked call never makes progress; go straight to
+			 * the end of the turn, where independent reports are tried.
+			 */
+			/*
+			 * "C latest version", 2026-11-24 23:54: the same happens with a new query once
+			 * both searches are used ("search budget exhausted"). A search that cannot run
+			 * is just as wasted as a repeated one.
+			 */
+			boolean blockedSearchesOnly = !effectiveToolCalls.isEmpty() && effectiveToolCalls.stream().allMatch(call -> "web_search".equals(call.name()))
+					&& researchBudget.searchCount() == searchesBeforeCalls;
+			if ((duplicateThisIteration || blockedSearchesOnly) && researchEnforcement.isCurrentVersionQuestion() && researchBudget.searchCount() >= researchBudget.maxSearches()
+					&& !researchEnforcement.successfulFetch()) {
+				logDebug("Research safeguard: model repeated a blocked research call with the search budget spent; ending the research loop");
+				break;
+			}
+			/*
+			 * "How far away is Voyager 1 ...", 2026-11-25: after two good NASA fetches,
+			 * qwen2.5-coder:3b asked to fetch the same page again five times (once blocked
+			 * by the fetch budget, then as duplicates), until the iteration limit. A call
+			 * that cannot run makes no progress; write the answer from the fetched pages
+			 * the first time this happens with the fetch budget spent, or the second time
+			 * otherwise. Version questions keep their own stages above.
+			 */
+			boolean researchCallsOnly = !effectiveToolCalls.isEmpty() && effectiveToolCalls.stream().allMatch(call -> "web_search".equals(call.name()) || "web_fetch".equals(call.name()));
+			boolean noResearchProgress = researchCallsOnly && researchBudget.searchCount() == searchesBeforeCalls && researchBudget.fetchAttempts() == fetchAttemptsBeforeCalls;
+			if (noResearchProgress && researchEnforcement.successfulFetch() && !researchEnforcement.isCurrentVersionQuestion()) {
+				stalledResearchIterations++;
+				if (researchBudget.fetchCount() >= researchBudget.maxFetches() || stalledResearchIterations >= 2) {
+					logDebug("Research safeguard: model repeated a blocked or duplicate research call after a successful fetch; answering from the fetched pages");
+					researchStalled = true;
+					break;
+				}
+			} else {
+				stalledResearchIterations = 0;
+			}
 			/*
 			 * A successful HTTP response is not necessarily a useful biography. For
 			 * birth-date questions, if the fetched page does not explicitly establish the
@@ -590,7 +752,7 @@ public final class AgentLoop {
 				 * the remaining research budget for one targeted official-source search rather
 				 * than depending on the model to phrase its uncertainty in a particular way.
 				 */
-				if (researchBudget.searchCount() < ResearchBudget.MAX_SEARCHES && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+				if (researchBudget.searchCount() < researchBudget.maxSearches() && researchBudget.fetchCount() < researchBudget.maxFetches()) {
 					/*
 					 * Use the generic research recovery path for every product. It searches the
 					 * user's topic and relies on URL provenance checks before fetching.
@@ -607,16 +769,46 @@ public final class AgentLoop {
 				}
 			}
 		}
-		String reason = duplicateToolCallSeen ? "ITERATION_LIMIT_AFTER_DUPLICATE_TOOL_CALL" : "ITERATION_LIMIT";
+		String reason = researchStalled ? "RESEARCH_STALLED" : duplicateToolCallSeen ? "ITERATION_LIMIT_AFTER_DUPLICATE_TOOL_CALL" : "ITERATION_LIMIT";
 		logDebug("Stopping: reason=" + reason + "; maxIterations=" + maxIterations + "; requesting synthesis with tools disabled");
 		/*
 		 * Preserve search-failure diagnostics when research could not obtain usable
 		 * results. Otherwise, retain the existing source-fetch limitation response.
 		 */
 		if (researchEnforcement.requiresSuccessfulFetch() && !researchEnforcement.successfulFetch()) {
+			/*
+			 * Searches returned pages, but none was fetched successfully (no official page
+			 * among them). One extra search lets the independent-reports stage look for
+			 * news reports. Not when every search failed: the provider is down.
+			 */
+			if (researchEnforcement.isCurrentVersionQuestion() && !researchEnforcement.searchedUrls.isEmpty()) {
+				researchBudget.grantExtraSearch();
+				ModelResponse reported = independentReportsStage(researchQuestion, conversationHistory, executedCallKeys, maxIterations, researchBudget, researchFailureState, researchEnforcement,
+						handler, turnStartIndex);
+				if (reported != null) {
+					return reported;
+				}
+			}
 			return researchLimitationResponse(researchQuestion, currentTurnHistory(conversationHistory, turnStartIndex), researchFailureState, researchEnforcement, handler);
 		}
-		return finalizeWithAvailableEvidence(conversationHistory, researchFailureState, handler, turnStartIndex);
+		return finalizeWithAvailableEvidence(researchQuestion, conversationHistory, researchFailureState, researchEnforcement, handler, turnStartIndex);
+	}
+
+	/** The URL of a fetch or the query of a search, in full (the debug log shortens it). */
+	private static String toolTargetForCapture(ToolCall call) {
+		try {
+			var arguments = JsonParser.parseObject(call.argumentsJson());
+			Object value = "web_fetch".equals(call.name()) ? arguments.get("url") : arguments.get("query");
+			return value == null ? call.name() : String.valueOf(value);
+		} catch (RuntimeException exception) {
+			return call.name();
+		}
+	}
+
+	/** First line of a tool error, shortened for the debug log. */
+	private static String firstLine(String text) {
+		String line = Objects.requireNonNullElse(text, "").strip().lines().findFirst().orElse("");
+		return line.length() > 200 ? line.substring(0, 200) + "..." : line;
 	}
 
 	private static boolean isWebResearchToolOutput(String content) {
@@ -767,7 +959,7 @@ public final class AgentLoop {
 		return result.toString().trim();
 	}
 
-	private static String cleanSourceUrl(String url) {
+	static String cleanSourceUrl(String url) {
 		String cleaned = Objects.requireNonNullElse(url, "").trim();
 		// Strip sentence/markup punctuation, but do not destroy balanced parentheses
 		// that are legitimately part of a URL path.
@@ -858,7 +1050,14 @@ public final class AgentLoop {
 
 	private record SourceEvidence(String title, String url) {}
 
+	/** The last history message is a self-contained synthesis prompt (it carries the evidence). */
+	private boolean compactSynthesisNext;
+
+	/** Why the last call to hasUnsupportedTimeSensitiveClaims returned true, for the debug log. */
+	private String unsupportedClaimReason = "";
+
 	private boolean hasUnsupportedTimeSensitiveClaims(String question, String answer, List<Message> history) {
+		unsupportedClaimReason = "";
 		String lowerQuestion = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
 		boolean currentEvent = isCurrentEventQuestion(lowerQuestion);
 		boolean timeSensitive = ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(lowerQuestion).matches();
@@ -877,14 +1076,14 @@ public final class AgentLoop {
 			}
 			if (currentVersion) {
 				Matcher sourceUrl = ResearchEnforcementState.URL_PATTERN.matcher(message.content());
-				if (sourceUrl.find() && isVersionScopedFor(question, sourceUrl.group(1).replaceAll("[),.;]+$", ""))) {
+				if (sourceUrl.find() && isVersionScopedFor(question, cleanSourceUrl(sourceUrl.group(1)))) {
 					// A page about one release line cannot support "latest" overall.
 					continue;
 				}
 			}
 			if (currentEvent && isFifaWorldCupWinnerQuestion(question)) {
 				Matcher sourceUrl = ResearchEnforcementState.URL_PATTERN.matcher(message.content());
-				if (!sourceUrl.find() || !isTrustedFifaResultSourceUrl(sourceUrl.group(1).replaceAll("[),.;]+$", ""))) {
+				if (!sourceUrl.find() || !isTrustedFifaResultSourceUrl(cleanSourceUrl(sourceUrl.group(1)))) {
 					continue;
 				}
 			}
@@ -898,6 +1097,7 @@ public final class AgentLoop {
 			}
 		}
 		if (fetched.isEmpty()) {
+			unsupportedClaimReason = "no successful fetched page";
 			return true;
 		}
 		String rawEvidence = fetched.toString();
@@ -932,6 +1132,7 @@ public final class AgentLoop {
 		 * because each component appears somewhere on a downloads page.
 		 */
 		if (currentVersion && (!hasSupportedCurrentVersionClaim(lowerQuestion, answer, rawEvidence) || hasUnsupportedReleaseDateClaim(answer, rawEvidence))) {
+			unsupportedClaimReason = "version or release date not stated by the fetched pages";
 			return true;
 		}
 		// Any numeric date, score, count, or year asserted in the answer must occur
@@ -940,6 +1141,7 @@ public final class AgentLoop {
 		while (numbers.find()) {
 			String number = numbers.group().replace('–', '-');
 			if (!evidence.contains(number)) {
+				unsupportedClaimReason = "number \"" + number + "\" does not occur in the fetched pages";
 				return true;
 			}
 		}
@@ -950,6 +1152,7 @@ public final class AgentLoop {
 		while (outcome.find()) {
 			String claim = normalizeForEvidence(outcome.group(1) + " " + outcome.group(2) + " " + outcome.group(3));
 			if (!evidence.contains(claim) && !isOutcomeClaimSupported(outcome.group(1), outcome.group(3), evidence)) {
+				unsupportedClaimReason = "outcome \"" + claim + "\" not supported by the fetched pages";
 				return true;
 			}
 		}
@@ -960,6 +1163,7 @@ public final class AgentLoop {
 		 * outcome term in the fetched source; otherwise retry and then fail closed.
 		 */
 		if (currentEvent && !hasEventResultSupport(answer, evidence)) {
+			unsupportedClaimReason = "named result not near an outcome word in the fetched pages";
 			return true;
 		}
 		return false;
@@ -1150,13 +1354,13 @@ public final class AgentLoop {
 
 	private void recoverBirthDateEvidence(String question, List<Message> conversationHistory, Set<String> executedCallKeys, int iteration, ResearchBudget researchBudget,
 			ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement, int turnStartIndex) {
-		if (researchBudget.fetchCount() >= ResearchBudget.MAX_FETCHES || !context.allowsTool("web_fetch") || !toolRegistry.contains("web_fetch")) {
+		if (researchBudget.fetchCount() >= researchBudget.maxFetches() || !context.allowsTool("web_fetch") || !toolRegistry.contains("web_fetch")) {
 			return;
 		}
 		List<String> candidates = researchEnforcement.searchedUrls.stream().filter(url -> !researchEnforcement.fetchAttemptedUrls.contains(url))
 				.sorted(Comparator.comparingInt((String url) -> birthDateUrlPriority(question, url)).reversed()).toList();
 		for (String candidateUrl : candidates) {
-			if (researchBudget.fetchCount() >= ResearchBudget.MAX_FETCHES || ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))) {
+			if (researchBudget.fetchCount() >= researchBudget.maxFetches() || ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))) {
 				return;
 			}
 			String exactUrl = researchEnforcement.originalSearchedUrls.getOrDefault(candidateUrl, candidateUrl);
@@ -1225,7 +1429,11 @@ public final class AgentLoop {
 			 * an evidence-built answer at all.
 			 */
 			ModelResponse structured = structuredVersionResponse(question, history, handler);
-			return structured != null ? structured : genericCurrentVersionResponse(question, history, handler);
+			if (structured != null) {
+				return structured;
+			}
+			ModelResponse reported = independentReportsResponse(question, history, handler);
+			return reported != null ? reported : genericCurrentVersionResponse(question, history, handler);
 		}
 		if (javaQuestion) {
 			/*
@@ -1402,6 +1610,202 @@ public final class AgentLoop {
 		return new ModelResponse(result);
 	}
 
+	/**
+	 * Two independent trusted sites agree on the latest stable version, when the
+	 * product's own pages fetched in this turn do not state it (Android). The answer
+	 * says plainly that it rests on independent reports, and names them.
+	 */
+	private ModelResponse independentReportsResponse(String question, List<Message> history, ModelStreamHandler handler) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		java.util.Optional<com.java.ai.cli.version.IndependentReports.Finding> found = com.java.ai.cli.version.IndependentReports.agreement(subject, successfulFetchedPages(history));
+		if (found.isEmpty()) {
+			return null;
+		}
+		com.java.ai.cli.version.IndependentReports.Finding finding = found.get();
+		logDebug("Independent reports agree: " + finding.version() + " from " + finding.urls());
+		StringBuilder result = new StringBuilder(StructuredVersionEvidence.displayName(subject, finding.version()))
+				.append(" is the latest stable release according to independent reports (").append(com.java.ai.cli.version.IndependentReports.domains(finding))
+				.append("); the official pages fetched did not state the current version themselves.");
+		for (String url : finding.urls()) {
+			result.append("\nSource: ").append(url);
+		}
+		String text = privacyFilter.filter(result.toString());
+		history.add(Message.assistant(text));
+		if (handler != null) {
+			handler.onText(text);
+		}
+		return new ModelResponse(text);
+	}
+
+	/**
+	 * After the product's own pages failed to establish the latest version: fetch up
+	 * to two independent trusted reports (one extra fetch is granted, once) and
+	 * answer only if two of them agree. Never for LTS questions, and never when the
+	 * user asked for an official source.
+	 */
+	private ModelResponse independentReportsStage(String question, List<Message> conversationHistory, Set<String> executedCallKeys, int iteration, ResearchBudget researchBudget,
+			ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement, ModelStreamHandler handler, int turnStartIndex) {
+		if (LtsEvidence.isLtsQuestion(question) || !researchEnforcement.allowIndependentReports(true)) {
+			return null;
+		}
+		try {
+			/*
+			 * Official evidence first: on 2026-11-24 this stage ran a wasted search for GCC
+			 * and Spring Boot although releases.html / spring.io already answered.
+			 */
+			ModelResponse answer = deterministicCurrentVersionResponse(question, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+			if (answer != null || !researchBudget.grantExtraFetch()) {
+				return answer;
+			}
+			// Not when every search failed: the provider is down and another search would fail too.
+			if (hasOfficialRecoveryQuery(question) && !researchEnforcement.searchedUrls.isEmpty()) {
+				/*
+				 * Java and C have a known official page and a search that finds it. Try that
+				 * before news reports: C is an ISO standard, and news sites rarely state it.
+				 */
+				researchBudget.grantExtraSearch();
+				logDebug("Official pages did not establish the version; searching the product's official source");
+				researchBudget.markLastSearchAsInsufficient();
+				if (recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
+					answer = deterministicCurrentVersionResponse(question, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+					if (answer != null) {
+						return answer;
+					}
+				}
+			}
+			logDebug("Official pages did not establish the version; looking for two agreeing independent reports");
+			/*
+			 * Android, 2026-11-25 18:51: the model had used both searches, so the second
+			 * round could not search the news sites and ended at once.
+			 */
+			if (researchBudget.searchCount() >= researchBudget.maxSearches() && !researchEnforcement.searchedUrls.isEmpty()) {
+				researchBudget.grantExtraSearch();
+			}
+			preferIndependentReports = true;
+			for (int round = 0; round < 2 && researchBudget.fetchCount() < researchBudget.maxFetches(); round++) {
+				researchBudget.markLastSearchAsInsufficient();
+				if (!recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
+					break;
+				}
+				answer = independentReportsResponse(question, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+				if (answer != null) {
+					return answer;
+				}
+			}
+			/*
+			 * One trusted page stated a version (Wikipedia's infobox: Android 17) but no
+			 * second one agreed yet. Search the news sites for that version, with one more
+			 * search and fetch granted for it.
+			 */
+			VersionSubject subject = VersionProfiles.detect(question);
+			/*
+			 * Not for Java and C, which have an official source of their own (and C's
+			 * article has no "Latest release" field), nor when every search failed.
+			 */
+			if (subject.isKnown() && !hasOfficialRecoveryQuery(question) && !researchEnforcement.searchedUrls.isEmpty()
+					&& !hasWikipediaInfobox(subject, currentTurnHistory(conversationHistory, turnStartIndex)) && researchBudget.grantWikipediaLookup()) {
+				logDebug("No fetched page has Wikipedia's infobox; searching Wikipedia for the " + subject.profile().displayName() + " article");
+				wikipediaArticleLookup = true;
+				try {
+					researchBudget.markLastSearchAsInsufficient();
+					recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+				} finally {
+					wikipediaArticleLookup = false;
+				}
+			}
+			java.util.Optional<Map.Entry<String, String>> proposed = com.java.ai.cli.version.IndependentReports.strongestStatement(subject,
+					successfulFetchedPages(currentTurnHistory(conversationHistory, turnStartIndex)));
+			if (proposed.isPresent() && researchBudget.grantConfirmation()) {
+				confirmationVersion = proposed.get().getKey();
+				logDebug("One trusted source states " + confirmationVersion + " (" + proposed.get().getValue() + "); searching news sites for a second report");
+				researchBudget.markLastSearchAsInsufficient();
+				if (recoverRequiredResearch(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement)) {
+					answer = independentReportsResponse(question, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+					if (answer != null) {
+						return answer;
+					}
+				}
+			}
+			return wikipediaInfoboxResponse(question, currentTurnHistory(conversationHistory, turnStartIndex), handler);
+		} finally {
+			preferIndependentReports = false;
+			confirmationVersion = null;
+			researchEnforcement.allowIndependentReports(false);
+		}
+	}
+
+	/** True while recovery looks for the product's main Wikipedia article. */
+	private boolean wikipediaArticleLookup;
+
+	private static boolean hasWikipediaInfobox(VersionSubject subject, List<Message> history) {
+		for (Map.Entry<String, String> page : successfulFetchedPages(history)) {
+			if (com.java.ai.cli.version.IndependentReports.wikipediaLatestRelease(subject, page.getKey(), page.getValue()).isPresent()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The product's own Wikipedia article: /wiki/Android or /wiki/Android_(operating_system),
+	 * not /wiki/Android_version_history or /wiki/List_of_....
+	 */
+	static boolean isMainWikipediaArticle(VersionSubject subject, String url) {
+		if (!subject.isKnown()) {
+			return false;
+		}
+		try {
+			URI uri = URI.create(url);
+			String host = Objects.requireNonNullElse(uri.getHost(), "").toLowerCase(Locale.ROOT);
+			String path = Objects.requireNonNullElse(uri.getPath(), "");
+			if (!host.endsWith("wikipedia.org") || !path.startsWith("/wiki/")) {
+				return false;
+			}
+			String title = java.net.URLDecoder.decode(path.substring("/wiki/".length()), java.nio.charset.StandardCharsets.UTF_8).replace('_', ' ').replaceAll("\\s*\\([^)]*\\)\\s*$", "")
+					.trim().toLowerCase(Locale.ROOT);
+			return title.equals(subject.profile().displayName().toLowerCase(Locale.ROOT)) || title.equals(Objects.requireNonNullElse(subject.productName(), "").toLowerCase(Locale.ROOT));
+		} catch (RuntimeException exception) {
+			return false;
+		}
+	}
+
+	/** The version a confirming news search looks for, while one is running. */
+	private String confirmationVersion;
+
+	/**
+	 * Last resort when no second report agreed: Wikipedia's infobox "Latest release"
+	 * field, said plainly to be a single source. The user chose this order on
+	 * 2026-11-25: two agreeing sources first, Wikipedia's infobox only if none is found.
+	 */
+	private ModelResponse wikipediaInfoboxResponse(String question, List<Message> history, ModelStreamHandler handler) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		com.java.ai.cli.version.IndependentReports.InfoboxRelease release = null;
+		for (Map.Entry<String, String> page : successfulFetchedPages(history)) {
+			java.util.Optional<com.java.ai.cli.version.IndependentReports.InfoboxRelease> found = com.java.ai.cli.version.IndependentReports.wikipediaLatestRelease(subject, page.getKey(),
+					page.getValue());
+			if (found.isPresent()) {
+				release = found.get();
+				break;
+			}
+		}
+		if (release == null) {
+			return null;
+		}
+		String name = StructuredVersionEvidence.displayName(subject, release.version());
+		logDebug("No second report found; answering from Wikipedia's infobox: " + name);
+		String text = privacyFilter.filter(name + " is the latest stable release according to Wikipedia's infobox (\"Latest release: " + name
+				+ (release.date().isBlank() ? "" : ", " + release.date()) + "\"). No second independent report confirming it was found, so this rests on a single source.\nSource: "
+				+ release.url());
+		history.add(Message.assistant(text));
+		if (handler != null) {
+			handler.onText(text);
+		}
+		return new ModelResponse(text);
+	}
+
+	/** True while recovery should prefer independent trusted sites over more official pages. */
+	private boolean preferIndependentReports;
+
 	/** (URL, tool output) of every HTTP 2xx fetch in this turn's history. */
 	private static List<Map.Entry<String, String>> successfulFetchedPages(List<Message> history) {
 		List<Map.Entry<String, String>> pages = new ArrayList<>();
@@ -1422,7 +1826,7 @@ public final class AgentLoop {
 			} catch (NumberFormatException ignored) {
 				continue;
 			}
-			pages.add(Map.entry(urlMatcher.group(1).replaceAll("[),.;]+$", ""), message.content()));
+			pages.add(Map.entry(cleanSourceUrl(urlMatcher.group(1)), message.content()));
 		}
 		return pages;
 	}
@@ -1462,7 +1866,7 @@ public final class AgentLoop {
 			} catch (NumberFormatException ignored) {
 				continue;
 			}
-			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
+			String url = cleanSourceUrl(urlMatcher.group(1));
 			if (status < 200 || status >= 300 || !VersionProfiles.require("java").isVersionSource(url) || isVersionScopedJavaUrl(url)) {
 				continue;
 			}
@@ -1591,10 +1995,13 @@ public final class AgentLoop {
 	 */
 	static boolean isVersionScopedFor(String question, String url) {
 		VersionSubject subject = VersionProfiles.detect(question);
+		if (VersionProfiles.isSeriesPageUrl(url, subject)) {
+			return true;
+		}
 		return subject.isKnown() ? subject.profile().isVersionScoped(url) : VersionProfiles.isVersionScopedUrl(url);
 	}
 
-	private static boolean isFifaWorldCupWinnerQuestion(String question) {
+	static boolean isFifaWorldCupWinnerQuestion(String question) {
 		String normalized = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT).replaceAll("(?i)\\bworldcup\\b", "world cup");
 		/*
 		 * "fifa 2026 winner" (no "world cup") is how people actually ask. Requiring
@@ -1627,7 +2034,7 @@ public final class AgentLoop {
 			} catch (NumberFormatException ignored) {
 				continue;
 			}
-			String sourceUrl = url.group(1).replaceAll("[),.;]+$", "");
+			String sourceUrl = cleanSourceUrl(url.group(1));
 			if (!isTrustedFifaResultSourceUrl(sourceUrl))
 				continue;
 			String winner = extractFifaWorldCupWinner(year, sourceUrl, message.content());
@@ -1694,6 +2101,21 @@ public final class AgentLoop {
 				Pattern.compile("(?i)\\b(" + team + ")\\s+(?:are|were|have\\s+been|has\\s+been)?\\s*(?:crowned\\s+)?(?:the\\s+)?(?:new\\s+)?(?:world|" + cup + ")\\s+champions?\\b"),
 				// "World champions Spain"
 				Pattern.compile("(?i)\\b(?:new\\s+)?world\\s+champions\\s+(" + team + ")"));
+		/*
+		 * The page title first: extracted body text has no punctuation between blocks, so
+		 * "...Champions in New York New Jersey Spain claim second FIFA World Cup title"
+		 * gave "New Jersey Spain" (inside.fifa.com, 2026-11-25). The title ("Spain crowned
+		 * FIFA World Cup 2026 Champions in New York New Jersey") names the team cleanly.
+		 */
+		Matcher titleLine = Pattern.compile("(?m)^Title:\\s*(.+)$").matcher(text);
+		String titleTeam = titleLine.find() ? firstTeamMatch(patterns, titleLine.group(1)) : null;
+		if (titleTeam != null) {
+			return titleTeam;
+		}
+		return firstTeamMatch(patterns, text);
+	}
+
+	private static String firstTeamMatch(List<Pattern> patterns, String text) {
 		for (Pattern pattern : patterns) {
 			Matcher matcher = pattern.matcher(text);
 			while (matcher.find()) {
@@ -1791,10 +2213,8 @@ public final class AgentLoop {
 			} catch (NumberFormatException ignored) {
 				continue;
 			}
-			String evidence = privacyFilter.filter(message.content());
-			if (evidence.length() > 3000) {
-				evidence = evidence.substring(0, 3000) + "\n[Source excerpt truncated]";
-			}
+			// The passages about the question, not the first 3,000 characters (a site menu).
+			String evidence = privacyFilter.filter(EvidenceExcerpt.of(question, message.content(), 3000));
 			prompt.append("\n--- SOURCE ---\n").append(evidence).append("\n--- END SOURCE ---\n");
 			if (++included >= 2) {
 				break;
@@ -1827,7 +2247,7 @@ public final class AgentLoop {
 			if (status < 200 || status >= 300) {
 				continue;
 			}
-			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
+			String url = cleanSourceUrl(urlMatcher.group(1));
 			if (!seenUrls.add(url)) {
 				continue;
 			}
@@ -1910,10 +2330,7 @@ public final class AgentLoop {
 			if (status < 200 || status >= 300) {
 				continue;
 			}
-			String evidence = privacyFilter.filter(message.content().trim());
-			if (evidence.length() > maxEvidenceCharacters) {
-				evidence = evidence.substring(0, maxEvidenceCharacters) + "\n[Evidence excerpt truncated by the application]";
-			}
+			String evidence = privacyFilter.filter(EvidenceExcerpt.of(researchQuestion, message.content().trim(), maxEvidenceCharacters));
 			included++;
 			prompt.append("\n--- SOURCE ").append(included).append(" ---\n").append(evidence).append("\n--- END SOURCE ").append(included).append(" ---\n");
 			if (included >= maxEvidenceItems) {
@@ -1956,7 +2373,7 @@ public final class AgentLoop {
 			if (status < 200 || status >= 300) {
 				continue;
 			}
-			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
+			String url = cleanSourceUrl(urlMatcher.group(1));
 			if (!seenUrls.add(url)) {
 				continue;
 			}
@@ -2030,9 +2447,28 @@ public final class AgentLoop {
 		return new ModelResponse(filteredContent);
 	}
 
-	private ModelResponse finalizeWithAvailableEvidence(List<Message> conversationHistory, ResearchFailureState researchFailureState, ModelStreamHandler handler, int turnStartIndex) {
-		List<Message> messages = new ArrayList<>(buildModelMessages(conversationHistory, turnStartIndex));
-		messages.add(Message.user("""
+	private ModelResponse finalizeWithAvailableEvidence(String researchQuestion, List<Message> conversationHistory, ResearchFailureState researchFailureState,
+			ResearchEnforcementState researchEnforcement, ModelStreamHandler handler, int turnStartIndex) {
+		List<Message> currentTurn = currentTurnHistory(conversationHistory, turnStartIndex);
+		if (researchEnforcement.successfulFetch() && isFifaWorldCupWinnerQuestion(researchQuestion)) {
+			ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, currentTurn, handler);
+			if (eventAnswer != null) {
+				return eventAnswer;
+			}
+		}
+		List<Message> messages;
+		if (researchEnforcement.successfulFetch()) {
+			/*
+			 * Voyager, 2026-11-25: the whole turn (every tool call, two full pages) does
+			 * not fit a small local model's context, and Ollama silently drops the start.
+			 * Send the earlier conversation plus one prompt holding the passages of each
+			 * fetched page that bear on the question.
+			 */
+			messages = new ArrayList<>(buildModelMessages(List.copyOf(conversationHistory.subList(0, turnStartIndex)), turnStartIndex));
+			messages.add(Message.user(buildResearchSynthesisRetryPrompt(researchQuestion, currentTurn)));
+		} else {
+			messages = new ArrayList<>(buildModelMessages(conversationHistory, turnStartIndex));
+			messages.add(Message.user("""
 				The tool-call budget for this request has been reached.
 				Do not request or perform more tools.
 				Answer the original user request using the evidence already
@@ -2053,6 +2489,7 @@ public final class AgentLoop {
 				- If the conflict cannot be resolved with collected evidence, state that
 				  uncertainty instead of guessing.
 				""".trim()));
+		}
 		String content;
 		try {
 			ModelResponse response = chatModel.chat(List.copyOf(messages), List.of());
@@ -2066,6 +2503,15 @@ public final class AgentLoop {
 		} catch (RuntimeException exception) {
 			logDebug("Final synthesis failed (" + exception.getClass().getSimpleName() + "); returning collected evidence");
 			content = partialAnswer(currentTurnHistory(conversationHistory, turnStartIndex));
+		}
+		/*
+		 * This answer used to skip the claim check the normal path applies: a number
+		 * the model remembered could reach the user unverified. Fail closed instead.
+		 */
+		if (researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion()
+				&& hasUnsupportedTimeSensitiveClaims(researchQuestion, content, currentTurnHistory(conversationHistory, turnStartIndex))) {
+			logDebug("Research grounding safeguard: final synthesis rejected: " + unsupportedClaimReason + "; rejected answer=\"" + abbreviateForLog(content) + "\"");
+			return unsupportedCurrentFactResponse(currentTurnHistory(conversationHistory, turnStartIndex), handler);
 		}
 		List<Message> turnEvidence = currentTurnHistory(conversationHistory, turnStartIndex);
 		boolean usedWebResearch = turnEvidence.stream()
@@ -2098,7 +2544,7 @@ public final class AgentLoop {
 			if (!urlMatcher.find()) {
 				continue;
 			}
-			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
+			String url = cleanSourceUrl(urlMatcher.group(1));
 			if (!seenUrls.add(url)) {
 				continue;
 			}
@@ -2146,13 +2592,13 @@ public final class AgentLoop {
 		}
 		boolean attemptedAnyStep = false;
 		int recoverySteps = 0;
-		int maximumRecoverySteps = ResearchBudget.MAX_SEARCHES + ResearchBudget.MAX_FETCHES;
-		while ((!researchEnforcement.successfulFetch() || (researchBudget.evidenceInsufficient() && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES)) && recoverySteps < maximumRecoverySteps) {
+		int maximumRecoverySteps = researchBudget.maxSearches() + researchBudget.maxFetches();
+		while ((!researchEnforcement.successfulFetch() || (researchBudget.evidenceInsufficient() && researchBudget.fetchCount() < researchBudget.maxFetches())) && recoverySteps < maximumRecoverySteps) {
 			/*
 			 * Prefer an exact URL returned by search. When official-source enforcement is
 			 * active, use only recognized official hosts.
 			 */
-			Set<String> candidates = researchEnforcement.requiresOfficialDomain() ? researchEnforcement.officialSearchedUrls : researchEnforcement.searchedUrls;
+			Set<String> candidates = researchEnforcement.requiresOfficialDomain() && !preferIndependentReports ? researchEnforcement.officialSearchedUrls : researchEnforcement.searchedUrls;
 			List<String> eligibleCandidates = candidates.stream().filter(url -> !researchEnforcement.fetchAttemptedUrls.contains(url)).toList();
 			// Every attempted fetch, readable or not: an unreadable fifa.com page is refunded
 			// from fetchCount and never becomes a "successful" fetch, but its host was tried.
@@ -2166,7 +2612,7 @@ public final class AgentLoop {
 				List<String> diverseCandidates = eligibleCandidates.stream().filter(url -> !alreadyFetchedHosts.contains(hostOfUrl(url))).toList();
 				if (!diverseCandidates.isEmpty()) {
 					eligibleCandidates = diverseCandidates;
-				} else if (researchBudget.searchCount() < ResearchBudget.MAX_SEARCHES) {
+				} else if (researchBudget.searchCount() < researchBudget.maxSearches()) {
 					/*
 					 * Only more pages from a host already fetched (fifa.com, whose pages are
 					 * built by JavaScript) remain. Search for news reports instead of fetching
@@ -2182,9 +2628,9 @@ public final class AgentLoop {
 			 * fetching it only spends the fetch budget. Skip it; with nothing else left the
 			 * loop below searches again instead.
 			 */
-			VersionSubject recoverySubject = VersionProfiles.detect(question);
-			if (researchEnforcement.isCurrentVersionQuestion() && recoverySubject.isKnown()) {
-				List<String> unscoped = eligibleCandidates.stream().filter(url -> !recoverySubject.profile().isVersionScoped(url)).toList();
+			if (researchEnforcement.isCurrentVersionQuestion() && !VersionProfiles.detect(question).productName().isBlank()) {
+				// Known products use their profile; others (gcc) the generic version and series rules.
+				List<String> unscoped = eligibleCandidates.stream().filter(url -> !isVersionScopedFor(question, url)).toList();
 				if (unscoped.size() < eligibleCandidates.size()) {
 					logDebug("Research recovery: skipped " + (eligibleCandidates.size() - unscoped.size()) + " version-scoped candidate(s) that cannot establish the latest release");
 					if (unscoped.isEmpty()) {
@@ -2194,8 +2640,22 @@ public final class AgentLoop {
 				}
 				eligibleCandidates = unscoped;
 			}
-			String candidateUrl = eligibleCandidates.stream().sorted(Comparator.comparingInt((String url) -> researchUrlPriority(question, url)).reversed()).findFirst().orElse(null);
-			if (candidateUrl != null && researchBudget.fetchCount() < ResearchBudget.MAX_FETCHES) {
+			if (wikipediaArticleLookup) {
+				VersionSubject subject = VersionProfiles.detect(question);
+				eligibleCandidates = eligibleCandidates.stream().filter(url -> isMainWikipediaArticle(subject, url)).toList();
+			} else if (preferIndependentReports) {
+				Set<String> attemptedHosts = new LinkedHashSet<>();
+				for (String attempted : researchEnforcement.fetchAttemptedUrls) {
+					attemptedHosts.add(VersionProfiles.registrableDomain(attempted));
+				}
+				List<String> independent = eligibleCandidates.stream().filter(com.java.ai.cli.version.IndependentReports::isTrusted)
+						.filter(url -> !attemptedHosts.contains(VersionProfiles.registrableDomain(url))).toList();
+				eligibleCandidates = independent;
+			}
+			String candidateUrl = eligibleCandidates.stream()
+					.sorted(Comparator.comparingInt((String url) -> researchUrlPriority(question, url) + titlePriority(question, researchEnforcement.searchResultTitles.get(url))).reversed())
+					.findFirst().orElse(null);
+			if (candidateUrl != null && researchBudget.fetchCount() < researchBudget.maxFetches()) {
 				String exactSearchResultUrl = researchEnforcement.originalSearchedUrls.getOrDefault(candidateUrl, candidateUrl);
 				ToolCall fetchCall = new ToolCall("auto-research-fetch-" + iteration + "-" + recoverySteps, "web_fetch", "{\"url\":\"" + escapeJson(exactSearchResultUrl) + "\"}");
 				conversationHistory.add(Message.assistant("", List.of(fetchCall)));
@@ -2217,7 +2677,7 @@ public final class AgentLoop {
 			 * evidence justifies it and the shared budget allows it. The second query is
 			 * deliberately broader or more authoritative.
 			 */
-			if (researchBudget.searchCount() >= ResearchBudget.MAX_SEARCHES || researchBudget.fetchCount() >= ResearchBudget.MAX_FETCHES) {
+			if (researchBudget.searchCount() >= researchBudget.maxSearches() || researchBudget.fetchCount() >= researchBudget.maxFetches()) {
 				break;
 			}
 			String query = buildRecoverySearchQuery(question, researchBudget.searchCount());
@@ -2391,6 +2851,23 @@ public final class AgentLoop {
 			// The second search looks for independent match reports (Reuters, AP, BBC, ...).
 			return limitQuery(topic + " final result match report");
 		}
+		if (wikipediaArticleLookup) {
+			return "site:en.wikipedia.org " + VersionProfiles.detect(question).profile().displayName();
+		}
+		if (preferIndependentReports) {
+			/*
+			 * Independent reports, restricted to trusted news sites. When a trusted page
+			 * already stated a version (Wikipedia: Android 17), search for that version, so
+			 * the search confirms a claim instead of looking blind.
+			 */
+			VersionSubject subject = VersionProfiles.detect(question);
+			String text = confirmationVersion != null ? "\"" + StructuredVersionEvidence.displayName(subject, confirmationVersion) + "\" stable release" : topic + " stable release";
+			StringBuilder query = new StringBuilder(limitQuery(text));
+			for (String site : com.java.ai.cli.version.IndependentReports.newsSites(subject)) {
+				query.append(" site:").append(site);
+			}
+			return query.toString();
+		}
 		if (currentFact && VersionProfiles.detect(question).is("java") && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
 			/*
 			 * Oracle's downloads page states both "JDK N is the latest release" and the
@@ -2401,18 +2878,66 @@ public final class AgentLoop {
 			return searchNumber <= 1 ? "site:oracle.com/java/technologies/downloads Java downloads latest JDK release"
 					: "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html latest JDK stable release";
 		}
+		if (currentFact && VersionProfiles.detect(question).is("c") && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
+			/*
+			 * The C standard is ISO/IEC 9899. iso.org marks the current edition
+			 * "Published" and replaced ones "Withdrawn". On 2026-11-24 the generic queries
+			 * returned the withdrawn 2018 edition, cppreference and C++ pages, never the
+			 * current edition's page.
+			 */
+			return "site:iso.org/standard ISO/IEC 9899 Programming languages C";
+		}
 		return limitQuery(topic + (currentFact ? " official current source" : " official source"));
 	}
+
+	private static final Pattern C_STANDARD_TITLE = Pattern.compile("(?i)\\bISO/IEC\\s*9899\\b");
+	private static final Pattern OTHER_STANDARD_TITLE = Pattern.compile("(?i)\\bISO/IEC\\s*14882\\b|C\\+\\+");
+
+	/**
+	 * Ranking from the search result's title, where the URL says nothing.
+	 * 2026-11-25: for "C latest version" the app fetched two C++ standard pages
+	 * (ISO/IEC 14882, iso.org/standard/79358 and 83626) before the C one, and had no
+	 * fetch left for the 2024 edition the C page links to.
+	 */
+	private static int titlePriority(String question, String title) {
+		if (title == null || !VersionProfiles.detect(question).is("c")) {
+			return 0;
+		}
+		if (OTHER_STANDARD_TITLE.matcher(title).find()) {
+			return -60;
+		}
+		return C_STANDARD_TITLE.matcher(title).find() ? 30 : 0;
+	}
+
+	/** Products whose official page has its own recovery query (see buildRecoverySearchQuery). */
+	private static boolean hasOfficialRecoveryQuery(String question) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		return subject.is("java") || subject.is("c");
+	}
+
+	/** iso.org/standard/82075.html -> 82075; ISO numbers its pages in order, so a newer edition has a higher number. */
+	private static final Pattern ISO_STANDARD_PAGE = Pattern.compile("(?i)^https?://(?:www\\.)?iso\\.org/standard/(\\d+)\\.html");
 
 	/**
 	 * Prefer current-release pages over archives and API documentation when the
 	 * user asks for the latest/current version. The URL must still have come from a
 	 * real search result; this method only ranks already-provenanced URLs.
 	 */
+	private static final Pattern SOCIAL_MEDIA_URL = Pattern.compile(
+			"^https?://(?:[a-z0-9-]+\\.)*(?:facebook\\.com|fb\\.watch|instagram\\.com|x\\.com|twitter\\.com|tiktok\\.com|threads\\.net|linkedin\\.com|pinterest\\.com|reddit\\.com|quora\\.com)/");
+
 	private int researchUrlPriority(String question, String url) {
 		String lowerQuestion = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
 		String lowerUrl = Objects.requireNonNullElse(url, "").toLowerCase(Locale.ROOT);
 		int score = 0;
+		/*
+		 * Voyager, 2026-11-25 18:52: recovery fetched a NOVA Facebook post ahead of NASA,
+		 * EarthSky and CNN. A social-media page yields one line of description, no
+		 * figures. (Birth-date questions already scored these -100 below.)
+		 */
+		if (!ResearchAnswerGuard.isBirthDateQuestion(question) && SOCIAL_MEDIA_URL.matcher(lowerUrl).find()) {
+			score -= 60;
+		}
 		boolean birthDateQuestion = ResearchAnswerGuard.isBirthDateQuestion(question);
 		boolean currentVersion = lowerQuestion
 				.matches("(?s).*(?:\\blatest\\b|\\bcurrent\\b|\\bnewest\\b|" + "\\bmost\\s+recent\\b|" + "\\bas\\s+of\\s+(?:today|now)\\b|" + "\\bversion\\b|\\brelease\\b).*");
@@ -2461,6 +2986,13 @@ public final class AgentLoop {
 				}
 			} else if (VersionProfiles.isPlausiblyOfficial(url, subject)) {
 				score += 20;
+			}
+			if (subject.is("c")) {
+				Matcher isoPage = ISO_STANDARD_PAGE.matcher(url);
+				if (isoPage.find()) {
+					// Newer edition first: 82075 (9899:2024) before 74528 (9899:2018, withdrawn).
+					score += 20 + Math.min(15, Integer.parseInt(isoPage.group(1)) / 10000);
+				}
 			}
 			if (javaQuestion) {
 				if (lowerUrl.contains("jdk.java.net")) {
@@ -2618,7 +3150,7 @@ public final class AgentLoop {
 						researchFailureState.markDuplicateRetryBlocked();
 					}
 					logDebug("Iteration " + iteration + ": research_tool_blocked=true" + "; tool=" + toolCall.name() + "; target=" + describeToolTarget(toolCall) + "; reason=" + decision.reason()
-							+ "; searches=" + researchBudget.searchCount() + "/" + ResearchBudget.MAX_SEARCHES + "; fetches=" + researchBudget.fetchCount() + "/" + ResearchBudget.MAX_FETCHES);
+							+ "; searches=" + researchBudget.searchCount() + "/" + researchBudget.maxSearches() + "; fetches=" + researchBudget.fetchCount() + "/" + researchBudget.maxFetches());
 					result = ToolResult.failure(toolCall.id(), toolCall.name(), "Research policy blocked this tool call: " + decision.reason() + ". Use evidence already collected. "
 							+ "If it is insufficient or conflicting, " + "state that limitation honestly.");
 				} else {
@@ -2637,6 +3169,9 @@ public final class AgentLoop {
 					}
 				}
 			}
+			if (toolExecutionAttempted && !rejectedUnverifiedFetch && ("web_search".equals(toolCall.name()) || "web_fetch".equals(toolCall.name()))) {
+				PageCapture.capture(researchEnforcement.question, toolCall.name(), toolTargetForCapture(toolCall), result.content());
+			}
 			String formattedResult = formatToolResult(result);
 			String filteredResult = privacyFilter.filter(formattedResult);
 			String count = extractResultCount(formattedResult);
@@ -2653,9 +3188,10 @@ public final class AgentLoop {
 					logDebug("Search failure detail: " + researchFailureState.logFailureDetail(result.content()));
 				}
 			}
-			logDebug("Iteration " + iteration + ": tool=" + toolCall.name() + "; success=" + result.success() + "; resultCount=" + count + "; outcome=" + outcome);
+			logDebug("Iteration " + iteration + ": tool=" + toolCall.name() + "; success=" + result.success() + "; resultCount=" + count + "; outcome=" + outcome
+					+ (result.success() || toolCall.name().equals("web_search") ? "" : "; error=" + firstLine(result.content())));
 			if ("web_search".equals(toolCall.name()) || "web_fetch".equals(toolCall.name())) {
-				logDebug("Research state: searches=" + researchBudget.searchCount() + "/" + ResearchBudget.MAX_SEARCHES + "; fetches=" + researchBudget.fetchCount() + "/" + ResearchBudget.MAX_FETCHES
+				logDebug("Research state: searches=" + researchBudget.searchCount() + "/" + researchBudget.maxSearches() + "; fetches=" + researchBudget.fetchCount() + "/" + researchBudget.maxFetches()
 						+ "; conflictingEvidence=" + researchBudget.hasConflictingEvidence());
 				if ("web_fetch".equals(toolCall.name()) && result.success()) {
 					logDebug("Evidence assessment: " + researchBudget.evidenceSummary());
@@ -2823,9 +3359,16 @@ public final class AgentLoop {
 						+ "|\\bi\\s+(?:can't|cannot)\\s+reliably\\s+(?:answer|confirm|verify|determine)\\b" + "|\\bi\\s+don't\\s+have\\s+(?:enough|the\\s+necessary)\\s+(?:information|context|evidence)\\b"
 						+ "|\\bthe\\s+available\\s+(?:information|evidence)\\s+is\\s+insufficient\\b" + "|\\bi\\s+(?:lack|do\\s+not\\s+have)\\s+access\\s+to\\s+(?:current|live|up-to-date|real-time)\\b"
 						+ "|\\bthis\\s+is\\s+outside\\s+my\\s+(?:knowledge|training)\\b" + "|\\bi\\s+(?:do\\s+not|don't|dont)\\s+have\\s+(?:information|knowledge)\\s+(?:about|on)\\b"
-						+ "|\\bi(?:'m|\\s+am)\\s+(?:not\\s+able|unable)\\s+to\\s+answer\\s+(?:questions?\\s+)?about\\b)");
+						+ "|\\bi(?:'m|\\s+am)\\s+(?:not\\s+able|unable)\\s+to\\s+answer\\s+(?:questions?\\s+)?about\\b"
+						// "I don't have current information about ..." (Voyager, 2026-11-25)
+						+ "|\\bi\\s+(?:do\\s+not|don't|dont)\\s+have\\s+(?:any\\s+)?(?:current|up-to-date|real-time|recent|live|the\\s+latest)\\s+(?:information|data|details)\\b)");
 		private static final Pattern EMPTY_FINAL_RESPONSE = Pattern.compile("(?is)^\\s*(?:\\{\\s*}|\\[\\s*]|null|undefined|no\\s+content)\\s*$");
-		private static final Pattern URL_CLEANUP = Pattern.compile("[),.;]+$");
+		/*
+		 * Trailing punctuation is removed with cleanSourceUrl, which keeps a closing
+		 * parenthesis that has a matching opening one. A plain "[),.;]+$" cut
+		 * https://en.wikipedia.org/wiki/C_(programming_language) to "...language", and
+		 * the fetch returned 404 (2026-11-24).
+		 */
 		private static final Pattern ANY_URL_PATTERN = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
 		private static final Pattern OFFICIAL_CLAIM_PATTERN = Pattern.compile("(?is)\\b(?:official|verified|verification|validated|validation|" + "confirmed|authentic|recognized\\s+official)\\b");
 		private static final Pattern URLS_VERIFICATION_CLAIM_PATTERN = Pattern
@@ -2870,7 +3413,7 @@ public final class AgentLoop {
 			String normalized = this.question;
 			Matcher suppliedUrlMatcher = ANY_URL_PATTERN.matcher(normalized);
 			while (suppliedUrlMatcher.find()) {
-				String candidate = URL_CLEANUP.matcher(suppliedUrlMatcher.group()).replaceFirst("");
+				String candidate = cleanSourceUrl(suppliedUrlMatcher.group());
 				try {
 					userProvidedUrls.add(normalizeUrl(candidate));
 				} catch (RuntimeException ignored) {
@@ -2897,6 +3440,8 @@ public final class AgentLoop {
 					|| currentEventQuestion || timeSensitiveFactQuestion);
 			this.officialHosts = officialHostsFor(normalized);
 			this.requiresOfficialSource = !searchForbidden && (OFFICIAL_SOURCE_REQUEST.matcher(normalized).find() || (currentVersionQuestion && !this.officialHosts.isEmpty()));
+			// Any "official" in the question (same rule as ResearchAnswerGuard), not only the stricter request pattern.
+			this.userAskedForOfficialSource = OFFICIAL_SOURCE_REQUEST.matcher(normalized).find() || Pattern.compile("(?i)\\bofficial(?:ly)?\\b").matcher(normalized).find();
 			boolean researchOfficialDocs = requiresOfficialSource && Pattern
 					.compile("(?is)\\b(?:research|explain|summarize|describe|" + "investigate|find|look\\s+up|search|verify|check|" + "latest|current|newest|version)\\b").matcher(normalized).find();
 			this.requiresSuccessfulFetch = fetchAvailable && !fetchForbidden && researchAuthorized
@@ -2928,6 +3473,20 @@ public final class AgentLoop {
 		private boolean requiresOfficialDomain() {
 			// An unknown allowlist means "cannot verify", not "allow every host".
 			return requiresOfficialSource;
+		}
+
+		/** The question itself said "official"; independent reports are then never used. */
+		private boolean userAskedForOfficialSource;
+		/**
+		 * Set while the agent looks for independent reports because the official pages
+		 * did not establish the version. Trusted independent sites may then be fetched
+		 * even though the product normally requires official sources.
+		 */
+		private boolean independentReportsAllowed;
+
+		boolean allowIndependentReports(boolean allowed) {
+			independentReportsAllowed = allowed && !userAskedForOfficialSource;
+			return independentReportsAllowed;
 		}
 
 		private boolean hasOfficialSearchUrl() {
@@ -3043,7 +3602,7 @@ public final class AgentLoop {
 				}
 				fetchBlockedForUntrustedBirthDateSource = false;
 			}
-			if (requiresOfficialDomain() && !isOfficialUrl(requestedUrl)) {
+			if (requiresOfficialDomain() && !isOfficialUrl(requestedUrl) && !(independentReportsAllowed && com.java.ai.cli.version.IndependentReports.isTrusted(requestedUrl))) {
 				fetchBlockedForNonOfficialUrl = true;
 				return "This URL is not on a recognized official domain for the official-source request. Search for an official source and fetch an exact URL returned by web_search.";
 			}
@@ -3158,6 +3717,53 @@ public final class AgentLoop {
 			return subject.isKnown() && subject.profile().isReleasePage(value);
 		}
 
+		/** Title of each search result, by normalized URL ("1. Title" line followed by "URL: ..."). */
+		final Map<String, String> searchResultTitles = new java.util.HashMap<>();
+		private static final Pattern SEARCH_RESULT_ENTRY = Pattern.compile("(?m)^\\d+\\.\\s+(.+)\\R\\s*URL:\\s*(https?://\\S+)");
+
+		private void recordSearchResultTitles(String content) {
+			Matcher entry = SEARCH_RESULT_ENTRY.matcher(content);
+			while (entry.find()) {
+				try {
+					searchResultTitles.putIfAbsent(normalizeUrl(cleanSourceUrl(entry.group(2))), entry.group(1).strip());
+				} catch (RuntimeException ignored) {
+					// Not a usable address.
+				}
+			}
+		}
+
+		private static final Pattern NEWER_VERSION_LINE = Pattern.compile("(?m)^" + Pattern.quote(com.java.ai.cli.web.WebClient.NEWER_VERSION_LABEL) + "\\s+(https?://\\S+)\\s*$");
+		private static final Pattern FETCHED_URL_LINE = Pattern.compile("(?m)^URL:\\s*(https?://\\S+)");
+
+		/**
+		 * A fetched page that names its own newer edition on the same site (the
+		 * "Newer version page:" line WebClient adds) makes that address fetchable, as if
+		 * a search had returned it. 2026-11-25: the ISO search returned the 2018, 2011,
+		 * 1999 and 1990 editions of ISO/IEC 9899 but not 2024; the 2018 page links it.
+		 */
+		private void recordNewerVersionPage(String content) {
+			Matcher newer = NEWER_VERSION_LINE.matcher(content);
+			Matcher fetched = FETCHED_URL_LINE.matcher(content);
+			if (!newer.find() || !fetched.find()) {
+				return;
+			}
+			try {
+				java.net.URI from = java.net.URI.create(fetched.group(1));
+				java.net.URI to = java.net.URI.create(newer.group(1));
+				if (from.getHost() == null || !from.getHost().equalsIgnoreCase(to.getHost())) {
+					return;
+				}
+				String normalized = normalizeUrl(newer.group(1));
+				searchedUrls.add(normalized);
+				originalSearchedUrls.putIfAbsent(normalized, newer.group(1));
+				if (isOfficialUrl(normalized)) {
+					officialSearchedUrls.add(normalized);
+				}
+			} catch (RuntimeException ignored) {
+				// Not a usable address.
+			}
+		}
+
 		private void record(ToolCall call, ToolResult result, String resultCount) {
 			// Always track search provenance for this turn. Required-research decisions
 			// depend on actual executed tool results, not on the model's assertions.
@@ -3169,9 +3775,10 @@ public final class AgentLoop {
 				if (result.success() && resultCount != null && !"unavailable".equals(resultCount)) {
 					try {
 						if (Integer.parseInt(resultCount) > 0) {
+							recordSearchResultTitles(Objects.requireNonNullElse(result.content(), ""));
 							Matcher urls = URL_PATTERN.matcher(Objects.requireNonNullElse(result.content(), ""));
 							while (urls.find()) {
-								String candidate = URL_CLEANUP.matcher(urls.group(1)).replaceFirst("");
+								String candidate = cleanSourceUrl(urls.group(1));
 								try {
 									String normalized = normalizeUrl(candidate);
 									searchedUrls.add(normalized);
@@ -3220,6 +3827,7 @@ public final class AgentLoop {
 				}
 				if (result.success()) {
 					String content = Objects.requireNonNullElse(result.content(), "");
+					recordNewerVersionPage(content);
 					Matcher statusMatcher = HTTP_STATUS_PATTERN.matcher(content);
 					Matcher urlMatcher = URL_PATTERN.matcher(content);
 					boolean validStatus = false;
@@ -3280,7 +3888,7 @@ public final class AgentLoop {
 				annotated.append(line);
 				Matcher matcher = URL_PATTERN.matcher(line);
 				if (matcher.find()) {
-					String candidate = URL_CLEANUP.matcher(matcher.group(1)).replaceFirst("");
+					String candidate = cleanSourceUrl(matcher.group(1));
 					String classification = "UNRECOGNIZED_OR_THIRD_PARTY_DOMAIN";
 					try {
 						String normalized = normalizeUrl(candidate);
@@ -3317,7 +3925,7 @@ public final class AgentLoop {
 			}
 			Matcher matcher = ANY_URL_PATTERN.matcher(answer);
 			while (matcher.find()) {
-				String candidate = URL_CLEANUP.matcher(matcher.group()).replaceFirst("");
+				String candidate = cleanSourceUrl(matcher.group());
 				String normalized;
 				try {
 					normalized = normalizeUrl(candidate);
@@ -3574,11 +4182,25 @@ public final class AgentLoop {
 		return context;
 	}
 
+	/*
+	 * What the local model is shown of one fetched page. Its context is small: the
+	 * system prompt alone is ~3,200 tokens, and Ollama silently drops the start of a
+	 * conversation that does not fit. The full page stays in the history, where the
+	 * evidence checks read it.
+	 */
+	private static final int LOCAL_MODEL_PAGE_CHARACTERS = 6000;
+
 	private List<Message> buildModelMessages(List<Message> conversationHistory, int turnStartIndex) {
 		List<Message> messages = new ArrayList<>(conversationHistory.size() + 1);
 		messages.add(systemPromptManager.systemMessage());
+		boolean localModel = isLocalModel();
+		String turnQuestion = turnStartIndex < conversationHistory.size() ? conversationHistory.get(turnStartIndex).content() : "";
 		for (int i = 0; i < conversationHistory.size(); i++) {
 			Message message = conversationHistory.get(i);
+			if (localModel && i >= turnStartIndex && message.role() == MessageRole.TOOL && message.content() != null && message.content().length() > LOCAL_MODEL_PAGE_CHARACTERS
+					&& HTTP_STATUS_PATTERN.matcher(message.content()).find()) {
+				message = new Message(MessageRole.TOOL, EvidenceExcerpt.of(turnQuestion, message.content(), LOCAL_MODEL_PAGE_CHARACTERS), message.toolCalls(), message.toolCallId());
+			}
 			if (i < turnStartIndex) {
 				/*
 				 * Keep prior user/assistant conversation for continuity, but omit prior tool
@@ -3599,6 +4221,19 @@ public final class AgentLoop {
 			messages.add(message);
 		}
 		return List.copyOf(messages);
+	}
+
+	private static String abbreviateForLog(String text) {
+		String flat = Objects.requireNonNullElse(text, "").replaceAll("\\s+", " ").trim();
+		return flat.length() > 400 ? flat.substring(0, 400) + "..." : flat;
+	}
+
+	private boolean isLocalModel() {
+		try {
+			return "ollama-local".equals(chatModel.info().provider());
+		} catch (RuntimeException exception) {
+			return false;
+		}
 	}
 
 	/**
@@ -3725,7 +4360,7 @@ public final class AgentLoop {
 			if (status < 200 || status >= 300) {
 				continue;
 			}
-			String url = urlMatcher.group(1).replaceAll("[),.;]+$", "");
+			String url = cleanSourceUrl(urlMatcher.group(1));
 			if (isVersionScopedFor(question, url)) {
 				continue;
 			}

@@ -34,10 +34,16 @@ final class OllamaModelSupport {
 	private final String baseUrl;
 	private final String model;
 	private final String bearerToken;
+	private final int contextLength;
 
 	private int generatedToolCallId;
 
 	OllamaModelSupport(String baseUrl, String model, String bearerToken) {
+		this(baseUrl, model, bearerToken, 0);
+	}
+
+	OllamaModelSupport(String baseUrl, String model, String bearerToken, int contextLength) {
+		this.contextLength = Math.max(0, contextLength);
 		this.baseUrl = removeTrailingSlash(Objects.requireNonNull(baseUrl, "baseUrl must not be null"));
 		this.model = Objects.requireNonNull(model, "model must not be null");
 		this.bearerToken = bearerToken;
@@ -241,6 +247,9 @@ final class OllamaModelSupport {
 
 		json.append(",\"stream\":");
 		json.append(streaming);
+		if (contextLength > 0) {
+			json.append(",\"options\":{\"num_ctx\":").append(contextLength).append('}');
+		}
 		json.append('}');
 		return json.toString();
 	}

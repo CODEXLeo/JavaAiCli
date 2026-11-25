@@ -178,6 +178,497 @@ class StructuredVersionAnswerTest {
 	}
 
 	@Test
+	void gccSeriesPageIsNotProofOfTheLatestVersion() {
+		// 2026-11-24: the model fetched gcc.gnu.org/gcc-16/ ("GCC 16 Release Series") and the app
+		// answered 16.2 from it. Right today, but that page cannot show a GCC 17. The answer must
+		// come from the full release list instead.
+		String series = "https://gcc.gnu.org/gcc-16/";
+		String releases = "https://gcc.gnu.org/releases.html";
+		String seriesPage = "URL: " + series + "\nHTTP status: 200\nContent-Type: text/html\nTitle: GCC 16 Release Series - GNU Project\n\n"
+				+ "GCC 16 Release Series August 7, 2026 The GNU project and the GCC developers are pleased to announce the release of GCC 16.2. "
+				+ "Release History GCC 16.2 August 7, 2026 GCC 16.1 April 30, 2026";
+		String releasesPage = "URL: " + releases + "\nHTTP status: 200\nContent-Type: text/html\nTitle: GCC Releases - GNU Project\n\n"
+				+ "GCC Timeline The table is sorted by date. Release Release date GCC 13.5 September 11, 2026 GCC 16.2 August 7, 2026 GCC 14.4 June 26, 2026 GCC 15.3 June 12, 2026";
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		List<String> fetched = new java.util.ArrayList<>();
+		ChatModel model = scriptedModel(messages -> switch (calls.getAndIncrement()) {
+			case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"gcc latest version\"}")));
+			case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("f1", "web_fetch", "{\"url\":\"" + series + "\"}")));
+			default -> new ModelResponse("The latest GCC version is GCC 16.2.");
+		});
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: gcc latest version\nResults: 2\n\n1. GCC 16 Release Series\nURL: " + series
+				+ "\n\n2. GCC Releases\nURL: " + releases);
+		Tool fetch = tool("web_fetch", call -> {
+			String url = call.argumentsJson().contains("releases.html") ? releases : series;
+			fetched.add(url);
+			return url.equals(releases) ? releasesPage : seriesPage;
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("gcc latest version");
+		assertTrue(fetched.contains(releases), "the full release list must be fetched: " + fetched);
+		assertTrue(answer.contains("16.2") && answer.contains(releases), answer);
+		assertFalse(answer.contains("Source: " + series), "a series page is not the source: " + answer);
+	}
+
+	@Test
+	void androidIsAnsweredFromTwoAgreeingIndependentReports() {
+		// 2026-11-24: Google's pages do not state the current stable Android; the app fetched only the
+		// security bulletin and said "couldn't verify". Now it fetches independent reports and needs two.
+		String bulletin = "https://source.android.com/docs/security/bulletin";
+		String authority = com.java.ai.cli.version.IndependentReportsTest.AUTHORITY;
+		String nine = com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE;
+		List<String> fetched = new java.util.ArrayList<>();
+		ChatModel model = scriptedModel(messages -> new ModelResponse("Android 14 is the latest version."));
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 3\n\n1. Android Security Bulletins\nURL: " + bulletin
+				+ "\n\n2. Android 17 stable is officially here\nURL: " + authority + "\n\n3. Android 17 rolling out\nURL: " + nine);
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("androidauthority") ? authority : args.contains("9to5google") ? nine : bulletin;
+			fetched.add(url);
+			String body = url.equals(authority) ? com.java.ai.cli.version.IndependentReportsTest.AUTHORITY_PAGE + " More details about the release follow here for readers."
+					: url.equals(nine) ? com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE_PAGE + " More details about the release follow here for readers."
+							: "Android Security Bulletins. This page lists the monthly security bulletins and the security patch levels for supported devices.";
+			return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: page\n\n" + body;
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Android latest version");
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to independent reports"), answer + "\nfetched=" + fetched);
+		assertTrue(answer.contains(authority) && answer.contains(nine), answer);
+		assertFalse(answer.contains("Android 14"), answer);
+
+		// Asked for the official version, reports never decide; Google's pages don't state it.
+		fetched.clear();
+		Agent officialAgent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")),
+				AgentContext.allowAllTools(), new PrivacyFilter());
+		String official = officialAgent.chat("official Android latest version");
+		assertFalse(official.contains("Android 17 is the latest"), official);
+		assertFalse(fetched.contains(authority) || fetched.contains(nine), "news sites fetched for an official-source question: " + fetched);
+	}
+
+	@Test
+	void androidReportsAreAlsoUsedWhenTheModelDrivesTheResearch() {
+		// 2026-11-24 evening: the model searched and fetched source.android.com/docs itself, then
+		// answered from memory. Android Central (not yet on the trusted list) had "Android 17 is
+		// finally here". The independent-reports stage now also runs on this path.
+		String docs = "https://source.android.com/docs";
+		String central = "https://www.androidcentral.com/apps-software/android-os/android-17-is-finally-here";
+		String authority = com.java.ai.cli.version.IndependentReportsTest.AUTHORITY;
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (calls.getAndIncrement()) {
+			case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"android latest version\"}")));
+			case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("f1", "web_fetch", "{\"url\":\"" + docs + "\"}")));
+			default -> new ModelResponse("Android 14 is the latest version.");
+		});
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 3\n\n1. Android OS Source Documentation\nURL: " + docs
+				+ "\n\n2. Android 17 is finally here | Android Central\nURL: " + central + "\n\n3. Android 17 stable is officially here\nURL: " + authority);
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("androidcentral") ? central : args.contains("androidauthority") ? authority : docs;
+			String body = url.equals(central) ? "Android 17 is finally here. Android 17 is now rolling out to Pixel phones today, with more devices to follow later this year."
+					: url.equals(authority) ? com.java.ai.cli.version.IndependentReportsTest.AUTHORITY_PAGE + " More details about the release follow here for readers."
+							: "Android OS Source Documentation. Set up, build and contribute to the Android Open Source Project with these guides and references.";
+			return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: page\n\n" + body;
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Android latest version");
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to independent reports"), answer);
+		assertTrue(answer.contains("androidcentral.com"), answer);
+	}
+
+	@Test
+	void androidReportsAreSearchedWhenNeitherSearchFoundAnOfficialPage() {
+		// 2026-11-24 20:42: "Android latest version", then "Android official documentation"; neither
+		// returned an official page, nothing was fetched, and the model repeated the blocked second
+		// search six times until the iteration limit. The app now stops at the first repeat and
+		// searches for independent reports with one extra search.
+		String blog = "https://medium.com/@someone/android-versions-explained";
+		String guide = "https://www.techrepublic.com/article/android-guide/";
+		String authority = com.java.ai.cli.version.IndependentReportsTest.AUTHORITY;
+		String nine = com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE;
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
+			case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"Android latest version\"}")));
+			case 1, 2, 3, 4, 5, 6, 7 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s" + modelCalls.get(), "web_search", "{\"query\":\"Android official documentation\"}")));
+			default -> new ModelResponse("Android 14 is the latest version.");
+		});
+		List<String> queries = new java.util.ArrayList<>();
+		Tool search = tool("web_search", call -> {
+			queries.add(call.argumentsJson());
+			return queries.size() <= 2 ? "Search engine: test\nQuery: q\nResults: 2\n\n1. Android versions explained\nURL: " + blog + "\n\n2. The Android guide\nURL: " + guide
+					: "Search engine: test\nQuery: q\nResults: 2\n\n1. Android 17 stable is officially here\nURL: " + authority + "\n\n2. Android 17 rolling out\nURL: " + nine;
+		});
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("androidauthority") ? authority : args.contains("9to5google") ? nine : args.contains("medium") ? blog : guide;
+			String body = url.equals(authority) ? com.java.ai.cli.version.IndependentReportsTest.AUTHORITY_PAGE + " More details about the release follow here for readers."
+					: url.equals(nine) ? com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE_PAGE + " More details about the release follow here for readers."
+							: "A general article about Android phones, their features and how to use them every day.";
+			return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: page\n\n" + body;
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Android latest version");
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to independent reports"), answer + "\nqueries=" + queries);
+		assertTrue(modelCalls.get() <= 4, "the repeated blocked search should end the loop, model calls=" + modelCalls.get());
+		assertEquals(3, queries.size(), "two model searches plus one search for independent reports: " + queries);
+	}
+
+	@Test
+	void urlsWithParenthesesAreFetchedWhole() {
+		// 2026-11-24: the search result https://en.wikipedia.org/wiki/C_(programming_language) was
+		// recorded without its closing parenthesis, and the fetch got HTTP 404.
+		String wiki = "https://en.wikipedia.org/wiki/C_(programming_language)";
+		java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> calls.getAndIncrement() == 0
+				? new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"C latest version\"}")))
+				: new ModelResponse("C17 is the latest version."));
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 1\n\n1. C (programming language) - Wikipedia\nURL: " + wiki);
+		List<String> fetched = new java.util.ArrayList<>();
+		Tool fetch = tool("web_fetch", call -> {
+			String url = String.valueOf(com.java.ai.cli.json.JsonParser.parseObject(call.argumentsJson()).get("url"));
+			fetched.add(url);
+			return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: C (programming language) - Wikipedia\n\nC is a general-purpose programming language created in the 1970s.";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		agent.chat("C latest version");
+		assertFalse(fetched.isEmpty(), "the searched page should be fetched");
+		assertEquals(wiki, fetched.get(0));
+	}
+
+	@Test
+	void cIsAnsweredFromIsoWhenTheModelOnlySearches() {
+		// 2026-11-24 23:54: the model searched twice (one non-official result each), then kept asking
+		// for a third search with the budget spent, and never fetched. Now the blocked search ends the
+		// loop and the app searches iso.org, fetching the newest edition's page first.
+		String blog = "https://www.geeksforgeeks.org/c/c-programming-language-standard";
+		String withdrawn = "https://www.iso.org/standard/74528.html";
+		String current = com.java.ai.cli.version.StructuredVersionEvidenceTest.ISO_URL;
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
+			case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"latest version of C language\"}")));
+			case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s2", "web_search", "{\"query\":\"latest version of C standard official documentation\"}")));
+			case 2, 3, 4, 5, 6 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s3", "web_search", "{\"query\":\"official documentation C standard latest version\"}")));
+			default -> new ModelResponse("C17 is the latest version.");
+		});
+		List<String> queries = new java.util.ArrayList<>();
+		Tool search = tool("web_search", call -> {
+			queries.add(call.argumentsJson());
+			return call.argumentsJson().contains("site:iso.org")
+					? "Search engine: test\nQuery: q\nResults: 2\n\n1. ISO/IEC 9899:2018 - Programming languages - C\nURL: " + withdrawn + "\n\n2. ISO/IEC 9899:2024 - Programming languages - C\nURL: " + current
+					: "Search engine: test\nQuery: q\nResults: 1\n\n1. Standard in C - GeeksforGeeks\nURL: " + blog;
+		});
+		List<String> fetched = new java.util.ArrayList<>();
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("82075") ? current : args.contains("74528") ? withdrawn : blog;
+			fetched.add(url);
+			if (url.equals(current)) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.ISO_PAGE;
+			}
+			if (url.equals(withdrawn)) {
+				return "URL: " + withdrawn + "\nHTTP status: 200\nContent-Type: text/html\nTitle: ISO/IEC 9899:2018\n\nISO/IEC 9899:2018 Information technology Programming languages C Status : Withdrawn Publication date : 2018-06";
+			}
+			return "URL: " + blog + "\nHTTP status: 200\nContent-Type: text/html\nTitle: Standard in C\n\nThe C language has several standards such as C89, C99, C11 and C17 described here.";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("C latest version");
+		assertTrue(answer.startsWith("C23 (ISO/IEC 9899:2024) is the latest current release"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertEquals(current, fetched.get(0), "the newest ISO edition is fetched first: " + fetched);
+		assertTrue(modelCalls.get() <= 4, "the blocked search should end the loop, model calls=" + modelCalls.get());
+	}
+
+	@Test
+	void cFollowsTheWithdrawnEditionToItsReplacement() {
+		// 2026-11-25 11:46: the ISO search returned the 2018, 2011, 1999 and 1990 editions but not
+		// ISO/IEC 9899:2024. The 2018 page (real text below) links its replacement, which is fetched.
+		String withdrawn = "https://www.iso.org/standard/74528.html";
+		String older = "https://www.iso.org/standard/57853.html";
+		String current = "https://www.iso.org/standard/82075.html";
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> modelCalls.getAndIncrement() == 0
+				? new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"C latest version\"}")))
+				: new ModelResponse("C17 is the latest version."));
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 2\n\n1. ISO/IEC 9899:2018\nURL: " + withdrawn + "\n\n2. ISO/IEC 9899:2011\nURL: " + older);
+		List<String> fetched = new java.util.ArrayList<>();
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("82075") ? current : args.contains("74528") ? withdrawn : older;
+			fetched.add(url);
+			if (url.equals(current)) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("iso-c-2024.txt");
+			}
+			if (url.equals(withdrawn)) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("iso-c-2018.txt");
+			}
+			return "URL: " + older + "\nHTTP status: 200\nContent-Type: text/html\nTitle: ISO/IEC 9899:2011\n\nISO/IEC 9899:2011 Programming languages C Status : Withdrawn";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("C latest version");
+		assertTrue(answer.startsWith("C23 (ISO/IEC 9899:2024) is the latest current release"), answer + "\nfetched=" + fetched);
+		assertTrue(fetched.contains(current), "the replacement named by the withdrawn page was not fetched: " + fetched);
+	}
+
+	@Test
+	void cSkipsCppStandardPagesByTheirSearchTitle() {
+		// 2026-11-25 12:22: the search returned two C++ standard pages (ISO/IEC 14882) before the C one.
+		// The app fetched both C++ pages first and had no fetch left for the 2024 edition the C page links.
+		String cpp2020 = "https://www.iso.org/standard/79358.html";
+		String cpp2024 = "https://www.iso.org/standard/83626.html";
+		String withdrawn = "https://www.iso.org/standard/74528.html";
+		String current = "https://www.iso.org/standard/82075.html";
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> modelCalls.getAndIncrement() == 0
+				? new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"C latest version\"}")))
+				: new ModelResponse("C17 is the latest version."));
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 3\n\n1. ISO/IEC 14882:2020 - Programming languages — C++\nURL: " + cpp2020
+				+ "\n\n2. ISO/IEC 14882:2024 - Programming languages — C++\nURL: " + cpp2024 + "\n\n3. ISO/IEC 9899:2018 - Information technology — Programming languages — C\nURL: " + withdrawn);
+		List<String> fetched = new java.util.ArrayList<>();
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			String url = args.contains("82075") ? current : args.contains("74528") ? withdrawn : args.contains("83626") ? cpp2024 : cpp2020;
+			fetched.add(url);
+			if (url.equals(current)) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("iso-c-2024.txt");
+			}
+			if (url.equals(withdrawn)) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("iso-c-2018.txt");
+			}
+			return "URL: " + url + "\nHTTP status: 200\nContent-Type: text/html\nTitle: ISO/IEC 14882 - Programming languages — C++\n\nISO/IEC 14882 Programming languages C++ Status : Published Normative references ISO/IEC 9899:2018";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("C latest version");
+		assertTrue(answer.startsWith("C23 (ISO/IEC 9899:2024) is the latest current release"), answer + "\nfetched=" + fetched);
+		assertEquals(List.of(withdrawn, current), fetched, "the C page first, then the edition it links; no C++ page");
+	}
+
+	/** Replays "Android latest version" from 2026-11-25 12:34 with the real captured searches and pages. */
+	private static String androidRun(String confirmingSearchResults, List<String> queries, List<String> fetched) {
+		return androidRun(confirmingSearchResults, queries, fetched, args -> args.contains("9to5google")
+				? "URL: " + com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE + "\nHTTP status: 200\nContent-Type: text/html\nTitle: Android 17 rolling out\n\n"
+						+ com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE_PAGE + " The update brings new features to Pixel 8 and later devices."
+				: null);
+	}
+
+	private static String androidRun(String confirmingSearchResults, List<String> queries, List<String> fetched, java.util.function.Function<String, String> newsPages) {
+		String wiki = "https://en.wikipedia.org/wiki/Android_(operating_system)";
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> modelCalls.getAndIncrement() == 0
+				? new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"Android latest version\"}")))
+				: new ModelResponse("Android 14 is the latest version."));
+		Tool search = tool("web_search", call -> {
+			String args = call.argumentsJson();
+			queries.add(args);
+			if (args.contains("site:")) {
+				return confirmingSearchResults;
+			}
+			return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage(args.contains("official current source") ? "android-search-official.txt" : "android-search-latest.txt");
+		});
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			fetched.add(args);
+			if (args.contains("Android_(operating_system)")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia.txt");
+			}
+			if (args.contains("security/bulletin")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-source-bulletin.txt");
+			}
+			if (args.contains("setup/download")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-source-download.txt");
+			}
+			String news = newsPages.apply(args);
+			return news != null ? news : "URL: https://example.com/\nHTTP status: 404\nContent-Type: text/html\n\nNot found";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		assertTrue(wiki.contains("Android"));
+		return agent.chat("Android latest version");
+	}
+
+	@Test
+	void androidIsConfirmedByANewsReportAfterWikipedia() {
+		// Wikipedia's infobox says Android 17; the app searches the news sites for "Android 17" and a
+		// 9to5Google report agrees. (In the real run Wikipedia used the last fetch and the app gave up.)
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String answer = androidRun("Search engine: test\nQuery: q\nResults: 1\n\n1. Android 17 is now rolling out to Pixel phones\nURL: " + com.java.ai.cli.version.IndependentReportsTest.NINE_TO_FIVE,
+				queries, fetched);
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to independent reports"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertTrue(answer.contains("wikipedia.org") && answer.contains("9to5google.com"), answer);
+		String confirming = queries.stream().filter(query -> query.contains("site:")).findFirst().orElseThrow(() -> new AssertionError(queries.toString()));
+		assertTrue(confirming.contains("\\\"Android 17\\\" stable release") && confirming.contains("site:9to5google.com"), confirming);
+	}
+
+	@Test
+	void androidFallsBackToWikipediaWhenNoNewsReportIsFound() {
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String answer = androidRun("Search engine: test\nQuery: q\nResults: 0\n\nNo results.", queries, fetched);
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox (\"Latest release: Android 17, June 16, 2026\")"),
+				answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertTrue(answer.contains("single source"), answer);
+		assertTrue(queries.stream().anyMatch(query -> query.contains("site:")), "a confirming search must be tried first: " + queries);
+	}
+
+	@Test
+	void aBetaArticleDoesNotConfirmTheStableRelease() {
+		// 2026-11-25 17:00, real pages: the news search returned an Android 17 Beta 4.1 article ("ready to
+		// hit stable Android 17", June 1) and an Android 15 QPR2 page. Neither confirms stable Android 17, so
+		// the answer is the labelled Wikipedia-only fallback, not "according to independent reports".
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String answer = androidRun(com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-search-news.txt"), queries, fetched,
+				args -> args.contains("android-17-beta-4-1") ? com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-authority-beta.txt")
+						: args.contains("android-15-qpr2") ? com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-9to5-qpr2.txt") : null);
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox"), answer + "\nfetched=" + fetched);
+		assertTrue(answer.contains("https://en.wikipedia.org/wiki/Android_(operating_system)"), "the source link must keep its closing parenthesis: " + answer);
+	}
+
+	@Test
+	void androidSearchesWikipediaForTheArticleWithTheInfobox() {
+		// 2026-11-25 18:51, real searches: both returned "Android version history" (no "Latest release"
+		// infobox), never "Android (operating system)". The app fetched the history page and refused.
+		List<String> queries = new java.util.ArrayList<>();
+		List<String> fetched = new java.util.ArrayList<>();
+		String features = "https://www.android.com/articles/android-16-features";
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
+		case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"android latest version\"}")));
+		case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("f1", "web_fetch", "{\"url\":\"" + features + "\"}")));
+		default -> new ModelResponse("Android 16 is the latest version.");
+		});
+		Tool search = tool("web_search", call -> {
+			String args = call.argumentsJson();
+			queries.add(args);
+			if (args.contains("site:en.wikipedia.org")) {
+				return "Search engine: test\nQuery: q\nResults: 2\n\n1. Android version history - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_version_history\n\n"
+						+ "2. Android (operating system) - Wikipedia\nURL: https://en.wikipedia.org/wiki/Android_(operating_system)";
+			}
+			if (args.contains("site:")) {
+				return "Search engine: test\nQuery: q\nResults: 0\n\nNo results.";
+			}
+			return com.java.ai.cli.version.StructuredVersionEvidenceTest
+					.realPage(args.contains("official current source") ? "android-search-official-1851.txt" : "android-search-latest-1851.txt");
+		});
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			fetched.add(args);
+			if (args.contains("Android_(operating_system)")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia.txt");
+			}
+			if (args.contains("Android_version_history")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia-version-history.txt");
+			}
+			if (args.contains("android-16-features")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-com-16-features.txt");
+			}
+			return "URL: https://example.com/\nHTTP status: 404\nContent-Type: text/html\n\nNot found";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Android latest version");
+		assertTrue(answer.startsWith("Android 17 is the latest stable release according to Wikipedia's infobox"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertTrue(queries.stream().anyMatch(query -> query.contains("site:en.wikipedia.org Android")), queries.toString());
+		assertTrue(queries.stream().anyMatch(query -> query.contains("site:9to5google.com")), "a confirming news search must still come first: " + queries);
+	}
+
+	@Test
+	void onlyTheProductsOwnWikipediaArticleCounts() {
+		com.java.ai.cli.version.VersionSubject android = com.java.ai.cli.version.VersionProfiles.detect("Android latest version");
+		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(operating_system)"));
+		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"));
+		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_version_history"));
+		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/List_of_Android_smartphones"));
+		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://www.android.com/wiki/Android"));
+	}
+
+	@Test
+	void aModelAnswerFromWikipediaAloneIsStillRefused() {
+		// Only the application's labelled single-source answer may rest on Wikipedia alone.
+		String wikiPage = com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("android-wikipedia.txt");
+		List<Message> history = List.of(Message.tool(wikiPage));
+		String refused = ResearchAnswerGuard.guard("Android latest version", "Android 17 is the latest version.", history);
+		assertFalse(refused.startsWith("Android 17"), refused);
+		String labelled = "Android 17 is the latest stable release according to Wikipedia's infobox (\"Latest release: Android 17, June 16, 2026\"). No second independent report confirming it was found, so this rests on a single source.";
+		assertEquals(labelled, ResearchAnswerGuard.guard("Android latest version", labelled, history));
+	}
+
+	@Test
+	void aDatedQuestionGetsWebToolsOnTheFirstCall() {
+		// 2026-11-25: "web tools withheld until research is authorized"; availableTools=0, memory answer.
+		List<Integer> offered = new java.util.ArrayList<>();
+		ChatModel model = new ChatModel() {
+			@Override
+			public ModelResponse chat(List<Message> messages) {
+				return chat(messages, List.of());
+			}
+
+			@Override
+			public ModelResponse chat(List<Message> messages, List<ToolDefinition> tools) {
+				offered.add(tools.size());
+				return new ModelResponse("Voyager 1 is about 13.05 billion kilometres from Earth.");
+			}
+
+			@Override
+			public ModelInfo info() {
+				return new ModelInfo("ollama-local", "qwen2.5-coder:3b", "http://localhost:11434");
+			}
+		};
+		Tool search = tool("web_search", call -> "Search engine: test\nQuery: q\nResults: 0\n\nNo results.");
+		Tool fetch = tool("web_fetch", call -> "URL: https://example.com/\nHTTP status: 404\n\nNot found");
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("How far away is Voyager 1 from Earth on November 18 2026");
+		assertFalse(offered.isEmpty());
+		assertTrue(offered.get(0) > 0, "web tools must be offered on the first call: " + offered);
+		assertFalse(answer.contains("13.05 billion"), "an unverified memory answer must not pass: " + answer);
+	}
+
+	@Test
+	void fifaFetchesFromTheRecoverySearchAfterAnUnsupportedAnswer() {
+		// 2026-11-25 17:45 (real searches and list page): the model fetched a winners-list page from an
+		// untrusted site; its answer failed the claim check; the app's second search found FIFA's final report,
+		// CBS, BBC and NPR, but nothing from it was fetched, so the turn ended "couldn't verify".
+		String report = "https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/spain-argentina-final-report-highlights";
+		String list = "https://www.sportpreferred.com/football/fifa/fifa-world-cup-winners-list-1930-2026/16624";
+		java.util.concurrent.atomic.AtomicInteger modelCalls = new java.util.concurrent.atomic.AtomicInteger();
+		ChatModel model = scriptedModel(messages -> switch (modelCalls.getAndIncrement()) {
+			case 0 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("s1", "web_search", "{\"query\":\"fifa worldcup winner 2026\"}")));
+			case 1 -> new ModelResponse("", List.of(new com.java.ai.cli.model.ToolCall("f1", "web_fetch", "{\"url\":\"" + list + "\"}")));
+			default -> new ModelResponse("Morocco won the 2026 FIFA World Cup.");
+		});
+		List<String> queries = new java.util.ArrayList<>();
+		Tool search = tool("web_search", call -> {
+			queries.add(call.argumentsJson());
+			return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage(call.argumentsJson().contains("final result match report") ? "fifa-search-match-report.txt" : "fifa-search-winner.txt");
+		});
+		List<String> fetched = new java.util.ArrayList<>();
+		Tool fetch = tool("web_fetch", call -> {
+			String args = call.argumentsJson();
+			fetched.add(args);
+			if (args.contains("sportpreferred")) {
+				return com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("fifa-sportpreferred-list.txt");
+			}
+			if (args.contains("spain-argentina-final-report")) {
+				return "URL: " + report + "\nHTTP status: 200\nContent-Type: text/html\nTitle: Spain 1-0 Argentina | World Cup 2026 report and highlights\n\n"
+						+ "Spain won the FIFA World Cup 26 with a 1-0 victory over Argentina in the final at New York New Jersey Stadium on 19 July 2026.";
+			}
+			return "URL: https://example.com/\nHTTP status: 404\nContent-Type: text/html\n\nNot found";
+		});
+		Agent agent = new Agent(model, new ToolRegistry(List.of(search, fetch)), new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(),
+				new PrivacyFilter());
+		String answer = agent.chat("Fifa worldcup winner 2026");
+		assertTrue(answer.startsWith("Spain won the 2026 FIFA World Cup"), answer + "\nqueries=" + queries + "\nfetched=" + fetched);
+		assertTrue(fetched.stream().anyMatch(args -> args.contains("spain-argentina-final-report")), "FIFA's report from the second search must be fetched: " + fetched);
+	}
+
+	@Test
 	void gccIsAnsweredFromTheReleaseNews() {
 		String answer = run("gcc latest version", "GCC, the GNU Compiler Collection", com.java.ai.cli.version.StructuredVersionEvidenceTest.GCC_URL,
 				com.java.ai.cli.version.StructuredVersionEvidenceTest.GCC_PAGE);

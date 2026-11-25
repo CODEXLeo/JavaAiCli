@@ -340,10 +340,63 @@ public final class ResearchAnswerGuard {
 
 		VersionProfile profile = subject.profile();
 		String claimedVersion = profile.claimedVersion(body);
-		if (claimedVersion == null || !hasVerifiedCurrentVersionEvidence(subject, profile, claimedVersion, history)) {
+		if (claimedVersion == null) {
+			return versionFailure(sources);
+		}
+		boolean officialRequested = OFFICIAL_REQUEST.matcher(question).find();
+		if (!hasVerifiedCurrentVersionEvidence(subject, profile, claimedVersion, history)
+				&& (officialRequested || !(agreesWithIndependentReports(subject, claimedVersion, history) || statedAsWikipediaOnly(subject, claimedVersion, body, history)))) {
 			return versionFailure(sources);
 		}
 		return answer;
+	}
+
+	private static final Pattern WIKIPEDIA_SINGLE_SOURCE = Pattern.compile("(?is)according to Wikipedia's infobox.*\\bsingle source\\b");
+
+	/**
+	 * The last-resort answer (AgentLoop.wikipediaInfoboxResponse): accepted only when
+	 * the answer itself says it rests on Wikipedia's infobox alone, and a fetched
+	 * Wikipedia page's "Latest release" field states that same version. A model answer
+	 * that merely claims the number is still refused.
+	 */
+	private static boolean statedAsWikipediaOnly(VersionSubject subject, String claimedVersion, String body, List<Message> history) {
+		if (!WIKIPEDIA_SINGLE_SOURCE.matcher(body).find()) {
+			return false;
+		}
+		for (Message message : history) {
+			if (message.role() != MessageRole.TOOL || message.content() == null || !isSuccessfulFetchedPage(message.content())) {
+				continue;
+			}
+			Matcher url = URL.matcher(message.content());
+			if (url.find() && com.java.ai.cli.version.IndependentReports.wikipediaLatestRelease(subject, url.group(1).trim(), message.content())
+					.filter(release -> StructuredVersionEvidence.sameVersion(subject, claimedVersion, release.version())).isPresent()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Fallback when the product's own pages do not state the version (Android): two
+	 * independent trusted sites name the same version, and no trusted site names a
+	 * higher stable one. See {@link IndependentReports}.
+	 */
+	/** "official Android version": the user wants the product's own word, not reports. */
+	private static final Pattern OFFICIAL_REQUEST = Pattern.compile("(?i)\\bofficial(?:ly)?\\b");
+
+	private static boolean agreesWithIndependentReports(VersionSubject subject, String claimedVersion, List<Message> history) {
+		List<Map.Entry<String, String>> pages = new ArrayList<>();
+		for (Message message : history) {
+			if (message.role() != MessageRole.TOOL || message.content() == null || !isSuccessfulFetchedPage(message.content())) {
+				continue;
+			}
+			Matcher url = URL.matcher(message.content());
+			if (url.find()) {
+				pages.add(Map.entry(AgentLoop.cleanSourceUrl(url.group(1).trim()), message.content()));
+			}
+		}
+		return com.java.ai.cli.version.IndependentReports.agreement(subject, pages)
+				.map(finding -> StructuredVersionEvidence.sameVersion(subject, claimedVersion, finding.version())).orElse(false);
 	}
 
 	/**
@@ -361,7 +414,7 @@ public final class ResearchAnswerGuard {
 			}
 			Matcher url = URL.matcher(message.content());
 			if (url.find()) {
-				pages.add(Map.entry(url.group(1).trim().replaceAll("[),.;]+$", ""), message.content()));
+				pages.add(Map.entry(AgentLoop.cleanSourceUrl(url.group(1).trim()), message.content()));
 			}
 		}
 		Optional<LtsEvidence.Finding> evidence = LtsEvidence.best(subject, pages);

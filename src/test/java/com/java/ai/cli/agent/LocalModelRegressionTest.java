@@ -48,6 +48,9 @@ class LocalModelRegressionTest {
 		assertEquals("C latest version", IntentTypoCorrector.correct("C latst verison"));
 		assertEquals("spring boot current relase".replace("relase", "release"), IntentTypoCorrector.correct("spring boot curent relase"));
 		assertEquals("Latest Java", IntentTypoCorrector.correct("Lastest Java"));
+		// 2026-11-25: "winer" skipped research and the model answered from 2023 memory.
+		assertEquals("Fifa 2026 worldcup winner", IntentTypoCorrector.correct("Fifa 2026 worldcup winer"));
+		assertTrue(AgentLoop.isCurrentEventQuestion(IntentTypoCorrector.correct("Fifa 2026 worldcup winer")));
 	}
 
 	@Test
@@ -55,6 +58,7 @@ class LocalModelRegressionTest {
 		assertEquals("latent space models", IntentTypoCorrector.correct("latent space models"));
 		assertEquals("stale cache in python", IntentTypoCorrector.correct("stale cache in python"));
 		assertEquals("currency converter", IntentTypoCorrector.correct("currency converter"));
+		assertEquals("winter tyres and a winger", IntentTypoCorrector.correct("winter tyres and a winger"));
 		assertEquals("qwen2.5-coder vs llama", IntentTypoCorrector.correct("qwen2.5-coder vs llama"));
 	}
 

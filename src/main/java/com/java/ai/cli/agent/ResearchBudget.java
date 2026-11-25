@@ -30,6 +30,10 @@ public final class ResearchBudget {
 	 */
 	private static final java.util.regex.Pattern HAS_TITLE_LINE = java.util.regex.Pattern.compile("(?m)^Title:\\s*\\S");
 	private int unreadableRefunds;
+	private int extraFetches;
+	private int extraSearches;
+	private boolean confirmationGranted;
+	private boolean wikipediaLookupGranted;
 	/** Every fetch the budget allowed, including refunded unreadable ones. */
 	private int fetchAttempts;
 	private static final Pattern RESULT_COUNT = Pattern.compile("(?im)^Results:\\s*(\\d+)\\s*$");
@@ -83,7 +87,7 @@ public final class ResearchBudget {
 			}
 		}
 		if (name.equals("web_search")) {
-			if (searches >= MAX_SEARCHES) {
+			if (searches >= maxSearches()) {
 				return new Decision(false, "search budget exhausted");
 			}
 			if (searches == 1 && !maySearchAgain()) {
@@ -94,7 +98,7 @@ public final class ResearchBudget {
 				retriedFailedSearchTargets.add(target);
 			}
 		} else {
-			if (fetches >= MAX_FETCHES) {
+			if (fetches >= maxFetches()) {
 				return new Decision(false, "fetch budget exhausted");
 			}
 			fetches++;
@@ -482,6 +486,70 @@ public final class ResearchBudget {
 		return fetchAttempts;
 	}
 
+	/** MAX_FETCHES plus a granted extra fetch, if any. */
+	public int maxFetches() {
+		return MAX_FETCHES + extraFetches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 1 : 0);
+	}
+
+	public int maxSearches() {
+		return MAX_SEARCHES + extraSearches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 1 : 0);
+	}
+
+	/**
+	 * One search and one fetch to confirm a version a trusted page already stated,
+	 * granted once per question. 2026-11-25: Wikipedia's infobox said Android 17, but
+	 * fetching it used the last fetch, so no confirming report could be fetched.
+	 */
+	public boolean grantConfirmation() {
+		if (confirmationGranted) {
+			return false;
+		}
+		confirmationGranted = true;
+		return true;
+	}
+
+	/**
+	 * One search and one fetch for the product's main Wikipedia article, granted
+	 * once per question. 2026-11-25: both searches returned only "Android version
+	 * history", which has no "Latest release" infobox, never "Android (operating
+	 * system)", which has one.
+	 */
+	public boolean grantWikipediaLookup() {
+		if (wikipediaLookupGranted) {
+			return false;
+		}
+		wikipediaLookupGranted = true;
+		return true;
+	}
+
+	/**
+	 * One more search for this question, granted once, for the same reason as
+	 * {@link #grantExtraFetch()}: the model can spend both searches on queries that
+	 * return no official page ("Android official documentation", 2026-11-24), and
+	 * independent reports then need a search of their own.
+	 */
+	public boolean grantExtraSearch() {
+		if (extraSearches > 0) {
+			return false;
+		}
+		extraSearches = 1;
+		return true;
+	}
+
+	/**
+	 * One more fetch for this question, granted once. Used when the official pages
+	 * fetched so far do not establish the answer and two independent reports are
+	 * needed instead: with only two fetches, one official page plus two reports
+	 * would never fit.
+	 */
+	public boolean grantExtraFetch() {
+		if (extraFetches > 0) {
+			return false;
+		}
+		extraFetches = 1;
+		return true;
+	}
+
 	public int fetchCount() {
 		return fetches;
 	}
@@ -491,7 +559,7 @@ public final class ResearchBudget {
 	 * irrelevant, or explicitly insufficient fetched evidence.
 	 */
 	public boolean followUpSearchAllowed() {
-		return searches < MAX_SEARCHES && maySearchAgain();
+		return searches < maxSearches() && maySearchAgain();
 	}
 
 	/**

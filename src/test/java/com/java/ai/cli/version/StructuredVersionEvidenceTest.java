@@ -174,6 +174,31 @@ public class StructuredVersionEvidenceTest {
 	}
 
 	@Test
+	void cIsReadFromTheRealIsoPages() {
+		// Real iso.org pages (fetched 2026-11-25 with the app's user agent, text from the app's extractor).
+		// 82075: "Status : Published" and "Published (Edition 5, 2024)". 74528: "Status : Withdrawn"
+		// and "New version available: ISO/IEC 9899:2024".
+		VersionSubject c = VersionProfiles.detect("C latest version");
+		var current = StructuredVersionEvidence.find(c, "https://www.iso.org/standard/82075.html", realPage("iso-c-2024.txt"));
+		assertTrue(current.isPresent(), "no match on the real ISO/IEC 9899:2024 page");
+		assertEquals("C23", current.get().version());
+		assertTrue(StructuredVersionEvidence.find(c, "https://www.iso.org/standard/74528.html", realPage("iso-c-2018.txt")).isEmpty(), "the withdrawn 2018 edition was accepted");
+	}
+
+	@Test
+	void cIsNotReadFromOtherStandardsThatCiteIt() {
+		// 2026-11-25 12:05: the C++ standard's page (status Published) cites ISO/IEC 9899:2018 and was
+		// answered as "C17 is the latest". Only a page whose title is the C standard counts.
+		VersionSubject c = VersionProfiles.detect("C latest version");
+		String cpp = page("https://www.iso.org/standard/83626.html", "ISO/IEC 14882:2024 - Programming languages — C++",
+				"ISO/IEC 14882:2024 Programming languages — C++ Status : Published (Edition 7, 2024) Normative references: ISO/IEC 9899:2018, Programming languages — C");
+		assertTrue(StructuredVersionEvidence.find(c, "https://www.iso.org/standard/83626.html", cpp).isEmpty(), "the C++ standard was read as C");
+		String amendment = page("https://www.iso.org/standard/23909.html", "ISO/IEC 9899:1990/Amd 1:1995 - Programming languages — C — Amendment 1: C Integrity",
+				"ISO/IEC 9899:1990/Amd 1:1995 Status : Published");
+		assertTrue(StructuredVersionEvidence.find(c, "https://www.iso.org/standard/23909.html", amendment).isEmpty(), "an amendment was read as an edition");
+	}
+
+	@Test
 	void rustIsReadFromTheAnnouncementList() {
 		// 1.100.0 must beat 1.99.1: compared numerically, not as text.
 		var found = StructuredVersionEvidence.find(VersionProfiles.detect("rust latest version"), "https://blog.rust-lang.org/releases/", realPage("rust-releases.txt"));

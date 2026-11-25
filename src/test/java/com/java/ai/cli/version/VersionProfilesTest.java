@@ -118,4 +118,17 @@ class VersionProfilesTest {
 		assertEquals("18.1", parsed.getFirst().claimedVersion("PostgreSQL 18.1 is current."));
 		assertTrue(parsed.getFirst().isVersionSource("https://www.postgresql.org/support/versioning/"));
 	}
+
+	@org.junit.jupiter.api.Test
+	void seriesPagesOfUnregisteredProducts() {
+		VersionSubject gcc = VersionProfiles.detect("gcc latest version");
+		org.junit.jupiter.api.Assertions.assertTrue(VersionProfiles.isSeriesPageUrl("https://gcc.gnu.org/gcc-16/", gcc));
+		org.junit.jupiter.api.Assertions.assertTrue(VersionProfiles.isSeriesPageUrl("https://gcc.gnu.org/gcc-15/changes.html", gcc));
+		org.junit.jupiter.api.Assertions.assertFalse(VersionProfiles.isSeriesPageUrl("https://gcc.gnu.org/releases.html", gcc));
+		org.junit.jupiter.api.Assertions.assertFalse(VersionProfiles.isSeriesPageUrl("https://gcc.gnu.org/", gcc));
+		// A dated announcement slug is not a series page.
+		org.junit.jupiter.api.Assertions.assertFalse(VersionProfiles.isSeriesPageUrl("https://example.org/news/2026/08/07/gcc-16.2/", gcc));
+		// Registered products declare their own scoped URLs; "windows-11" is a product page.
+		org.junit.jupiter.api.Assertions.assertFalse(VersionProfiles.isSeriesPageUrl("https://www.microsoft.com/en-us/windows/windows-11", VersionProfiles.detect("windows latest version")));
+	}
 }

@@ -72,7 +72,7 @@ public final class StructuredVersionEvidence {
 	private static final Pattern REDIRECTED_FROM = Pattern.compile("(?m)^Redirected-From:\\s*(\\S+)\\s*$");
 	private static final Pattern LATEST_PATH = Pattern.compile("(?i)^https?://[^/?#]+(?:/[^?#]*)?/latest/?(?:[?#].*)?$");
 	private static final Pattern TITLE_LINE = Pattern.compile("(?m)^Title:\\s*(.+)$");
-	private static final Pattern ISO_C_STANDARD = Pattern.compile("(?i)ISO/IEC\\s*9899\\s*:\\s*(\\d{4})");
+	private static final Pattern ISO_C_EDITION_TITLE = Pattern.compile("(?i)^ISO/IEC\\s*9899\\s*:\\s*(\\d{4})(?!\\s*/)");
 	private static final Pattern ISO_PUBLISHED = Pattern.compile("(?i)\\bstatus\\b\\W{0,5}published\\b|\\bpublished\\s*\\(\\s*edition\\b");
 	private static final Pattern ISO_WITHDRAWN_STATUS = Pattern.compile("(?i)\\bstatus\\b\\W{0,5}withdrawn\\b");
 	/** ISO/IEC 9899 publication year to the name programmers use. */
@@ -171,6 +171,9 @@ public final class StructuredVersionEvidence {
 	// ----------------------------------------------------------------- rules
 
 	static boolean isEligibleSource(VersionSubject subject, String url) {
+		if (VersionProfiles.isSeriesPageUrl(url, subject)) {
+			return false;
+		}
 		if (subject.isKnown()) {
 			return subject.profile().isVersionSource(url) && !subject.profile().isVersionScoped(url);
 		}
@@ -415,7 +418,18 @@ public final class StructuredVersionEvidence {
 		if (parsed == null || !parsed.hostIs("iso.org")) {
 			return Optional.empty();
 		}
-		Matcher standard = ISO_C_STANDARD.matcher(text);
+		/*
+		 * The page must BE the C standard: its title has to start with "ISO/IEC 9899:YYYY".
+		 * Matching the number anywhere in the text answered "C17" from the C++ standard's
+		 * page (iso.org/standard/83626.html, ISO/IEC 14882:2024, status Published), which
+		 * cites ISO/IEC 9899:2018 as a reference (2026-11-25). Amendments and corrigenda
+		 * ("ISO/IEC 9899:1990/Amd 1:1995") are not editions and are rejected too.
+		 */
+		Matcher title = TITLE_LINE.matcher(text);
+		if (!title.find()) {
+			return Optional.empty();
+		}
+		Matcher standard = ISO_C_EDITION_TITLE.matcher(title.group(1).strip());
 		if (!standard.find() || !ISO_PUBLISHED.matcher(text).find() || ISO_WITHDRAWN_STATUS.matcher(text).find()) {
 			return Optional.empty();
 		}

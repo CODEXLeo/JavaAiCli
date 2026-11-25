@@ -1,0 +1,22 @@
+Normalized search query: site:9to5google.com site:androidauthority.com site:androidpolice.com site:androidcentral.com site:theverge.com site:xda-developers.com Android 17 stable release
+Instruction wording was removed from the model-generated query.
+
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: site:9to5google.com site:androidauthority.com site:androidpolice.com site:androidcentral.com site:theverge.com site:xda-developers.com Android 17 stable release
+Results: 3
+
+1. Google's getting down to the wire with Android 17 Beta 4.1 release
+URL: https://www.androidauthority.com/android-17-beta-4-1-3673266
+Snippet: With June now upon us, Android 17’s final, stable release feels like it could be ready to drop at nearly any moment. Ahead of that happening, though, we’ve got at least one more beta release to check out, as Google begins distributing Android 17 Beta 4.1 to testers. Don’t want to miss the best from Android Authority?  Set us as a favorite source in Google Discover to never miss our latest exclusive reports, expert analysis, and much more. [...] If it’s felt like a minute since we last got a proper Android 17 Beta (and not another QPR1 preview), you’re not wrong — it’s been about a month and a half since Android 17 Beta 4 dropped. But now as Google starts getting down to the zero hour for changes before Android 17 goes stable, it’s got what very well could be its last new update to deliver. Google identifies five main fixes present in Beta 4.1: [...] Preferred Source Google Discover 1 Google Discover TL;DR  Android 17 Beta 4.1 is now available for Pixel testers.  Lately Google’s been focusing on QPR1 Betas, and the last proper Android 17 Beta arrived in mid-April.  There’s a good chance this is our last update before Android 17 hits stable.
+
+2. Android 15 QPR2 Beta to stable ‘No Data Wipe’ OTA rolling out
+URL: https://9to5google.com/2025/03/06/android-15-qpr2-stable-ota?extended-comments=1
+Snippet: Go to Settings &gt; System &gt; Software updates &gt; System update and confirm the “No Data Wipe” title before starting the install process. You might need to restart your phone to trigger/refresh that screen. There’s nothing in the stable release that you haven’t already been using in the beta. Those on Beta 3 did not get a February 2025 security patch. More on Android 15: Pixel 9 gets 11 fixes with Android 15 QPR2, OTAs live [...] Following the wide release on Tuesday, Android 15 QPR2 Beta 3 users are now being offered the stable “Android Beta Exit No Data Wipe” OTA update. After Android 15 QPR2 Beta 3’s release in late January, testers that did not want to join the Android 16 Beta were advised to opt out of the Android Beta Program. [...] March 2025 Feature Drop: Connected Pixel 9 Camera, Satellite SOS expands, app updates Some Google Pixel users report ‘hollow’ vibrations following latest update FTC: We use income earning auto affiliate links. More.
+
+3. Google confirms June release for Android 16 stable update - Android Authority
+URL: https://www.androidauthority.com/android-16-june-release-confirmation-from-google-3556496
+Snippet: “So, the updates for Material Expressive are going to be available on Pixel devices first later this year, but it’s not going to be part of the public release in June,” Huang said. Android 16 landing in June isn’t exactly a surprise. A previous leak had already pointed to a June 3 release date, and Huang’s comments all but confirm it, even though Google hasn’t officially shared a specific date yet. It’s likely the company is holding that announcement for Google I/O, which kicks off on May 20. [...] Google has confirmed that the stable Android 16 update will arrive in June. During a press briefing ahead of The Android Show, the company revealed that the new Material 3 Expressive design language will debut later this year. In doing so, Allen Huang, Google’s Director of Product Management for Pixel and Android system UI, effectively confirmed Android 16’s June launch. [...] Affiliate links on Android Authority may earn us a commission. Learn more. Google confirms June release for Android 16 stable update May 13, 2025 — 1:00 PM ET Google has confirmed that Android 16 will arrive in June. The company hasn’t shared a specific date, but the software is expected to be released on June 3. Google could make the official date announcement at I/O later this month.

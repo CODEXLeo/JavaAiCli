@@ -143,6 +143,7 @@ class AgentLoopCurrentVersionResearchTest {
 			}
 		};
 		AtomicInteger searchCalls = new AtomicInteger();
+		List<String> cQueries = new ArrayList<>();
 		Tool search = new Tool() {
 
 			@Override
@@ -163,6 +164,7 @@ class AgentLoopCurrentVersionResearchTest {
 			@Override
 			public ToolResult execute(ToolCall call) {
 				int attempt = searchCalls.incrementAndGet();
+				cQueries.add(call.argumentsJson());
 				if (attempt == 1) {
 					return ToolResult.success(call.id(), name(), "Search engine: test\nQuery: C latest release\nResults: 1\n\n1. Download Python | Python.org\nURL: " + pythonUrl);
 				}
@@ -204,7 +206,11 @@ class AgentLoopCurrentVersionResearchTest {
 		assertTrue(response.content().contains("C23"));
 		assertFalse(response.content().contains("v1.85.0-pre1"));
 		assertFalse(response.content().contains("Python 3.15.0"));
-		assertEquals(2, searchCalls.get(), "An irrelevant fetch should permit the remaining research search.");
+		// The irrelevant fetch permits the remaining search, which (since 2026-11-24) goes to iso.org,
+		// where the current ISO/IEC 9899 edition is listed. open-std.org does not state the current
+		// edition, so one more search looks for independent reports.
+		assertEquals(3, searchCalls.get(), "An irrelevant fetch should permit the remaining research search: " + cQueries);
+		assertTrue(cQueries.stream().anyMatch(query -> query.contains("site:iso.org")), cQueries.toString());
 	}
 
 	@Test

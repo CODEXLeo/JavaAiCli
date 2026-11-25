@@ -48,7 +48,54 @@ public final class Agent {
 
 	public String chat(String input) {
 		Objects.requireNonNull(input, "input must not be null");
-		String filteredInput = normalizeUserInput(input);
+		List<String> questions = separateVersionQuestions(normalizeUserInput(input));
+		if (questions.size() > 1) {
+			StringBuilder answers = new StringBuilder();
+			for (String question : questions) {
+				answers.append(answers.isEmpty() ? "" : "\n\n").append(chatOne(question));
+			}
+			return answers.toString();
+		}
+		return chatOne(normalizeUserInput(input));
+	}
+
+	/**
+	 * "Java latest version. Python latest version. Rust latest version." asked in one
+	 * message: each product needs its own research (its own searches, fetches and
+	 * official pages), so each sentence becomes its own turn. On 2026-11-24 the
+	 * combined question was searched as one query and only Java was answered.
+	 *
+	 * Split only when every sentence is a research question that stands on its own:
+	 * a current-version question about a product not asked earlier in the message,
+	 * or a dated current-event question such as "Fifa 2026 worldcup winner". At
+	 * least one sentence must be a version question. Anything else ("What is Java?
+	 * Python latest version.") stays one message, because a sentence that is not a
+	 * research question may depend on the others.
+	 */
+	static List<String> separateVersionQuestions(String input) {
+		List<String> parts = java.util.Arrays.stream(input.split("(?:[.?!;]+(?=\\s|$)|\\R)+")).map(String::trim).filter(part -> !part.isEmpty()).toList();
+		if (parts.size() < 2 || parts.size() > MAX_SEPARATE_QUESTIONS) {
+			return List.of(input);
+		}
+		java.util.Set<String> products = new java.util.HashSet<>();
+		for (String part : parts) {
+			if (ResearchAnswerGuard.isCurrentVersionQuestion(part)) {
+				com.java.ai.cli.version.VersionSubject subject = com.java.ai.cli.version.VersionProfiles.detect(part);
+				String product = (subject.isKnown() ? subject.profile().id() : subject.productName()).toLowerCase(java.util.Locale.ROOT);
+				if (product.isBlank() || !products.add(product)) {
+					return List.of(input);
+				}
+			} else if (!AgentLoop.isFifaWorldCupWinnerQuestion(part) && !AgentLoop.isCurrentEventQuestion(part)) {
+				return List.of(input);
+			}
+		}
+		return products.isEmpty() ? List.of(input) : parts;
+	}
+
+	/** Each separate question costs its own searches and fetches; beyond this many, ask in smaller groups. */
+	static final int MAX_SEPARATE_QUESTIONS = 12;
+
+	private String chatOne(String filteredInput) {
 		conversationHistory.add(Message.user(filteredInput));
 		int turnStart = conversationHistory.size();
 		ModelResponse response = agentLoop.run(conversationHistory);
@@ -60,7 +107,22 @@ public final class Agent {
 	public ModelResponse chatStreaming(String input, ModelStreamHandler handler) {
 		Objects.requireNonNull(input, "input must not be null");
 		Objects.requireNonNull(handler, "handler must not be null");
-		String filteredInput = normalizeUserInput(input);
+		List<String> questions = separateVersionQuestions(normalizeUserInput(input));
+		if (questions.size() > 1) {
+			StringBuilder answers = new StringBuilder();
+			for (String question : questions) {
+				if (!answers.isEmpty()) {
+					handler.onText("\n\n");
+					answers.append("\n\n");
+				}
+				answers.append(chatStreamingOne(question, handler).content());
+			}
+			return new ModelResponse(answers.toString());
+		}
+		return chatStreamingOne(normalizeUserInput(input), handler);
+	}
+
+	private ModelResponse chatStreamingOne(String filteredInput, ModelStreamHandler handler) {
 		conversationHistory.add(Message.user(filteredInput));
 		int turnStart = conversationHistory.size();
 		/*

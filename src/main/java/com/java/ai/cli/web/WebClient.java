@@ -44,7 +44,7 @@ public final class WebClient implements WebPageFetcher {
 		for (int redirectCount = 0;; redirectCount++) {
 			UrlPolicy.validate(currentUri.toString());
 			UrlPolicy.validateResolvedAddresses(currentUri);
-			HttpRequest request = HttpRequest.newBuilder().uri(currentUri).timeout(Duration.ofSeconds(configuration.timeoutSeconds())).header("User-Agent", configuration.userAgent())
+			HttpRequest request = HttpRequest.newBuilder().uri(currentUri).timeout(Duration.ofSeconds(configuration.timeoutSeconds())).header("User-Agent", configuration.userAgentFor(currentUri))
 					.header("Accept", "text/html,application/xhtml+xml," + "application/xml,text/xml," + "text/plain;q=0.9," + "application/json;q=0.8")
 					// Advertise only encodings this class explicitly decodes.
 					.header("Accept-Encoding", "gzip, deflate").GET().build();
@@ -122,6 +122,12 @@ public final class WebClient implements WebPageFetcher {
 					continue;
 				}
 			}
+			if (isHtml(mediaType)) {
+				java.util.Optional<URI> newer = newerVersionLink(document, currentUri);
+				if (newer.isPresent()) {
+					text = text + "\n\n" + NEWER_VERSION_LABEL + " " + newer.get();
+				}
+			}
 			List<String> links = isHtml(mediaType) ? HtmlLinkExtractor.extractLinks(document, currentUri, maxLinks) : List.of();
 			return new WebPage(requestedUri.toString(), currentUri.toString(), statusCode, contentType, title, text, links);
 		}
@@ -153,6 +159,28 @@ public final class WebClient implements WebPageFetcher {
 		java.util.Optional<URI> target = resolveHttp(base, links.getFirst());
 		// A redirect page may only send us elsewhere on the same site.
 		return target.filter(uri -> uri.getHost() != null && base.getHost() != null && uri.getHost().equalsIgnoreCase(base.getHost()) && !uri.equals(base));
+	}
+
+	/** Line added to the page text when the page names its own newer edition. */
+	public static final String NEWER_VERSION_LABEL = "Newer version page:";
+
+	private static final java.util.regex.Pattern NEWER_VERSION_NOTICE = java.util.regex.Pattern
+			.compile("(?is)new\\s+version\\s+available\\s*:?\\s*(?:<[^a>][^>]*>\\s*)*<a\\s[^>]*href\\s*=\\s*[\"']([^\"']+)[\"']");
+
+	/**
+	 * A withdrawn edition that links its replacement: iso.org/standard/74528.html
+	 * (ISO/IEC 9899:2018, withdrawn) shows "New version available: <a
+	 * href="/standard/82075.html">ISO/IEC 9899:2024</a>". The extracted text keeps
+	 * only "ISO/IEC 9899:2024", so the address is added as its own line; the page
+	 * itself is not replaced, because a question can be about the old edition.
+	 * Same site only.
+	 */
+	static java.util.Optional<URI> newerVersionLink(String document, URI base) {
+		java.util.regex.Matcher notice = NEWER_VERSION_NOTICE.matcher(document);
+		if (!notice.find()) {
+			return java.util.Optional.empty();
+		}
+		return resolveHttp(base, notice.group(1)).filter(uri -> uri.getHost() != null && base.getHost() != null && uri.getHost().equalsIgnoreCase(base.getHost()) && !uri.equals(base));
 	}
 
 	private static java.util.Optional<URI> resolveHttp(URI base, String value) {

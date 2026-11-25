@@ -28,7 +28,12 @@ public final class Configuration {
 	}
 
 	public OllamaConfig ollama() {
-		return new OllamaConfig(requiredProperty("ollama.local.base-url"), requiredProperty("ollama.local.model"));
+		String contextLength = properties.getProperty("ollama.local.num-ctx");
+		int numCtx = 0;
+		if (contextLength != null && !contextLength.isBlank()) {
+			numCtx = integerProperty("ollama.local.num-ctx");
+		}
+		return new OllamaConfig(requiredProperty("ollama.local.base-url"), requiredProperty("ollama.local.model"), numCtx);
 	}
 
 	public OllamaCloudConfig ollamaCloud() {
@@ -45,8 +50,9 @@ public final class Configuration {
 	}
 
 	public WebFetchConfig webFetch() {
+		String contact = new com.java.ai.cli.security.SecretManager(this).find("web-fetch.contact").orElse(null);
 		return new WebFetchConfig(requiredProperty("web.fetch.user-agent"), integerProperty("web.fetch.timeout-seconds"), integerProperty("web.fetch.max-response-bytes"),
-				integerProperty("web.fetch.max-extracted-characters"), integerProperty("web.fetch.max-redirects"));
+				integerProperty("web.fetch.max-extracted-characters"), integerProperty("web.fetch.max-redirects"), contact);
 	}
 
 	public WebCrawlerConfig webCrawler() {
