@@ -25,6 +25,14 @@ public final class AiAgent {
 	}
 
 	public static void main(String[] args) {
+		/*
+		 * Verified answers to plain factual questions are kept in ~/.java-ai-cli. Set
+		 * -Djava-ai-cli.fact-cache.dir=... to move it, or to an empty value to turn
+		 * it off. Tests never pass through here, so they never write to it.
+		 */
+		if (System.getProperty("java-ai-cli.fact-cache.dir") == null) {
+			System.setProperty("java-ai-cli.fact-cache.dir", java.nio.file.Path.of(System.getProperty("user.home"), ".java-ai-cli").toString());
+		}
 		Configuration configuration = new Configuration();
 		ModelRouter modelRouter = new ModelRouter(configuration);
 		ChatModel chatModel = modelRouter.defaultModel();

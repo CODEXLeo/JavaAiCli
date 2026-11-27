@@ -319,8 +319,14 @@ public final class StructuredVersionEvidence {
 		 */
 		Pattern table = Pattern.compile("(?i)(?<![\\w.])(?:" + product + ")\\s+v?(\\d+\\.\\d+(?:\\.\\d+){0,2})(?![.\\w-])\\s*[|]?\\s*"
 				+ "(?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\\s+\\d{1,2},\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})");
+		/*
+		 * gnu.org/software/emacs: "Emacs 31.1 Released Aug 24, 2026 ... Emacs 30.2
+		 * Released Aug 14, 2025", newest first, abbreviated month names.
+		 */
+		Pattern releasedOn = Pattern.compile("(?i)(?<![\\w.])(?:" + product + ")\\s+v?(\\d+\\.\\d+(?:\\.\\d+){0,2})(?![.\\w-])\\s+Released\\s+"
+				+ "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},\\s+\\d{4}");
 		List<String> versions = new ArrayList<>();
-		for (Pattern pattern : List.of(dated, table)) {
+		for (Pattern pattern : List.of(dated, table, releasedOn)) {
 			Matcher matcher = pattern.matcher(text);
 			while (matcher.find()) {
 				versions.add(matcher.group(1));

@@ -118,7 +118,16 @@ public final class WebSearchTool implements Tool {
 			}
 			SearchRequest searchRequest = new SearchRequest(query, resultLimit);
 			SearchResponse rawResponse;
-			if (searchManager.automaticRoutingEnabled()) {
+			/*
+			 * Set by the application, never by the model: a plain factual question on the
+			 * local model is searched with SearXNG alone, so it spends no search-API credit.
+			 * If SearXNG fails, the search fails; there is no paid fallback.
+			 */
+			boolean freeOnly = Boolean.TRUE.equals(arguments.get("freeOnly"));
+			if (freeOnly) {
+				selectedEngine = "searxng";
+				rawResponse = searchManager.search(selectedEngine, searchRequest);
+			} else if (searchManager.automaticRoutingEnabled()) {
 				/*
 				 * Automatic mode may recover from a blocked provider or a provider that returns
 				 * irrelevant results.

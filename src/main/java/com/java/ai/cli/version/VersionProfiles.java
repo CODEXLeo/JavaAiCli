@@ -64,6 +64,8 @@ public final class VersionProfiles {
 	private static final Pattern PURE_VERSION_SEGMENT = Pattern.compile("^v?\\d{1,3}(?:[._-]\\d{1,4}){0,3}$");
 	private static final Pattern RELNOTES_SEGMENT = Pattern.compile("^(?:jdk-?)?\\d{1,2}(?:[._-]\\d+)*u?(?:all)?-?(?:relnotes?|release-?notes?)(?:-issues)?$");
 	private static final Pattern YEAR_SEGMENT = Pattern.compile("^(?:19|20)\\d{2}$");
+	/** "/2020/12/31/..." or "/2020/12/..." in a URL path: the page's publication month. */
+	private static final Pattern DATED_PATH = Pattern.compile("/((?:19|20)\\d{2})/(\\d{1,2})/");
 	private static final Set<String> TWO_LEVEL_SUFFIXES = Set.of("co", "com", "org", "net", "ac", "gov", "edu");
 	private static final List<String> REGISTRY_PATHS = List.of("pypi.org/project/", "npmjs.com/package/", "crates.io/crates/", "rubygems.org/gems/", "nuget.org/packages/", "pkg.go.dev/",
 			"central.sonatype.com/artifact/", "mvnrepository.com/artifact/", "repo.maven.apache.org/maven2/", "repo1.maven.org/maven2/", "hub.docker.com/", "packagist.org/packages/",
@@ -122,7 +124,8 @@ public final class VersionProfiles {
 						new LinkedHashSet<>(strings(map.get("extraSubjectWords"))), map.get("answerVersion") == null ? null : Pattern.compile((String) map.get("answerVersion"), Pattern.CASE_INSENSITIVE),
 						(String) map.get("evidenceProduct"), strings(map.get("versionSources")), strings(map.get("docsHosts")), strings(map.get("releaseUrlHints")),
 						strings(map.get("rejectUrlHints")), strings(map.get("scopedUrls")).stream().map(Pattern::compile).toList(), (String) map.get("wikipediaArticle"),
-						map.get("releaseCadenceMonths") == null ? null : ((Number) map.get("releaseCadenceMonths")).intValue()));
+						map.get("releaseCadenceMonths") == null ? null : ((Number) map.get("releaseCadenceMonths")).intValue(),
+						(String) map.get("officialQuery")));
 			} catch (RuntimeException exception) {
 				throw new IllegalStateException("Invalid version profile '" + id + "' in " + RESOURCE + ": " + exception.getMessage(), exception);
 			}
@@ -311,9 +314,28 @@ public final class VersionProfiles {
 	 * segments of blog URLs (/2026/10/01/) are not versions.
 	 */
 	public static boolean isVersionScopedUrl(String url) {
+		return isVersionScopedUrl(url, java.time.LocalDate.now());
+	}
+
+	/**
+	 * As {@link #isVersionScopedUrl(String)}, with a dated page more than twelve
+	 * months older than {@code today} also counted: an announcement from
+	 * /2020/12/31/ says which release was new then, not now. 2026-11-25: "Rust
+	 * latest version. eb earch" found blog.rust-lang.org/2020/12/31/Rust-1.49.0/,
+	 * and "Rust 1.49.0 is the latest current release" was accepted.
+	 */
+	public static boolean isVersionScopedUrl(String url, java.time.LocalDate today) {
 		VersionProfile.ParsedUrl parsed = VersionProfile.ParsedUrl.of(url);
 		if (parsed == null) {
 			return false;
+		}
+		Matcher dated = DATED_PATH.matcher(parsed.path());
+		if (dated.find()) {
+			int year = Integer.parseInt(dated.group(1));
+			int month = dated.group(2) == null ? 12 : Integer.parseInt(dated.group(2));
+			if (month >= 1 && month <= 12 && java.time.YearMonth.of(year, month).plusMonths(12).isBefore(java.time.YearMonth.from(today))) {
+				return true;
+			}
 		}
 		boolean afterYear = false;
 		for (String rawSegment : parsed.path().split("/")) {

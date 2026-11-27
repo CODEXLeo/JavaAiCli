@@ -43,14 +43,17 @@ import java.util.regex.Pattern;
  * @param releaseCadenceMonths usual months between major releases (Android: 12);
  *                           an answer resting on an older release date says a
  *                           newer one may exist. Null: no such note
+ * @param officialQuery      search that finds the product's official release
+ *                           page when general searches do not ("site:gnu.org/
+ *                           software/emacs Emacs"); null when none is needed
  */
 public record VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
 		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns, String wikipediaArticle,
-		Integer releaseCadenceMonths) {
+		Integer releaseCadenceMonths, String officialQuery) {
 
 	public VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
 			List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns) {
-		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null, null);
+		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null, null, null);
 	}
 
 	/** https://en.wikipedia.org/wiki/Android_(operating_system), or null when no article is named. */

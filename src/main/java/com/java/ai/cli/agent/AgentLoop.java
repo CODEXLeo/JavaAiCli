@@ -251,7 +251,48 @@ public final class AgentLoop {
 		return runInternal(conversationHistory, handler);
 	}
 
+	/*
+	 * Plain factual questions on the local model. Its memory gets dates and names wrong
+	 * (2026-11-25: "26 August 1947", "Ada Lovelace"), so these are researched with the
+	 * free search engine, and a verified answer is cached: asking again costs nothing.
+	 */
+	private final java.util.Optional<FactCache> factCache = FactCache.fromSystemProperty();
+
+	private static final Pattern REFUSAL = Pattern.compile("(?is)^\\s*(?:i\\s+couldn['’]?t|i\\s+could\\s+not|i\\s+can['’]?t|i\\s+cannot|i\\s+found\\s+conflicting|i['’]?m\\s+sorry|not\\s+verified|i\\s+won['’]?t)");
+
+	private boolean isPlainFactResearch(String question) {
+		return isLocalModel() && isPlainFactQuestion(question) && !ResearchAnswerGuard.isBirthDateQuestion(question)
+				&& !ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(Objects.requireNonNullElse(question, "")).matches() && !isCurrentEventQuestion(question)
+				&& !isSimpleConversationalRequest(question);
+	}
+
 	private ModelResponse runInternal(List<Message> conversationHistory, ModelStreamHandler handler) {
+		Objects.requireNonNull(conversationHistory, "conversationHistory must not be null");
+		String question = conversationHistory.stream().filter(message -> message.role() == MessageRole.USER).reduce((first, second) -> second).map(Message::content).orElse("");
+		boolean plainFact = factCache.isPresent() && isPlainFactResearch(question);
+		if (plainFact && !com.java.ai.cli.search.WebSearchDirective.isPresent(question)) {
+			java.util.Optional<String> cached = factCache.get().get(question);
+			if (cached.isPresent()) {
+				String answer = cached.get() + "\n\n(Saved answer, verified against a fetched page when it was first asked. Add \"search web\" to check again.)";
+				conversationHistory.add(Message.assistant(answer));
+				if (handler != null) {
+					handler.onText(answer);
+				}
+				logDebug("Fact cache: answering a plain factual question from a saved, verified answer");
+				return new ModelResponse(answer);
+			}
+		}
+		int turnStartIndex = Math.max(0, conversationHistory.size() - 1);
+		ModelResponse response = runTurn(conversationHistory, handler);
+		if (plainFact && response != null && response.content() != null && !REFUSAL.matcher(response.content()).find()
+				&& hasSuccessfulHttpFetch(currentTurnHistory(conversationHistory, turnStartIndex))) {
+			factCache.get().put(question, response.content());
+			logDebug("Fact cache: saved the verified answer");
+		}
+		return response;
+	}
+
+	private ModelResponse runTurn(List<Message> conversationHistory, ModelStreamHandler handler) {
 		Objects.requireNonNull(conversationHistory, "conversationHistory must not be null");
 		Set<String> executedCallKeys = new HashSet<>();
 		/*
@@ -264,7 +305,8 @@ public final class AgentLoop {
 		String researchQuestion = conversationHistory.stream().filter(message -> message.role() == MessageRole.USER).reduce((first, second) -> second).map(Message::content).orElse("");
 		ResearchBudget researchBudget = new ResearchBudget(researchQuestion);
 		ResearchFailureState researchFailureState = new ResearchFailureState(privacyFilter);
-		ResearchEnforcementState researchEnforcement = new ResearchEnforcementState(researchQuestion, context.allowsTool("web_fetch") && toolRegistry.contains("web_fetch"));
+		ResearchEnforcementState researchEnforcement = new ResearchEnforcementState(researchQuestion, context.allowsTool("web_fetch") && toolRegistry.contains("web_fetch"),
+				isPlainFactResearch(researchQuestion));
 		String identityResponse = deterministicConversationResponse(researchQuestion);
 		if (identityResponse != null) {
 			conversationHistory.add(Message.assistant(identityResponse));
@@ -552,7 +594,8 @@ public final class AgentLoop {
 				 * does not support. Retry synthesis once with an explicit grounding
 				 * instruction, then fail closed rather than returning an unsupported claim.
 				 */
-				if (researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion()
+				if (((researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion())
+						|| (researchEnforcement.successfulFetch() && isPlainFactQuestion(researchQuestion)))
 						&& hasUnsupportedTimeSensitiveClaims(researchQuestion, candidateFinal, currentTurnHistory(conversationHistory, turnStartIndex))) {
 					/*
 					 * 2026-11-25: two Voyager answers were rejected and the log did not say what
@@ -1053,6 +1096,20 @@ public final class AgentLoop {
 	/** The last history message is a self-contained synthesis prompt (it carries the evidence). */
 	private boolean compactSynthesisNext;
 
+	/**
+	 * A short question asking for a date, year, person, place or count: the kind a
+	 * small model's memory gets wrong ("26 August 1947", "Ada Lovelace").
+	 */
+	/** "16.1", "25.9", "1.3": a number with one decimal point, not a version like "3.15.2". */
+	private static final Pattern DECIMAL_NUMBER = Pattern.compile("(?<![\\d.])\\d+\\.\\d+(?![\\d]|\\.\\d)");
+
+	static final Pattern PLAIN_FACT_QUESTION = Pattern.compile(
+			"(?is)^(?=.{0,160}$).*\\b(?:when|what\\s+year|which\\s+year|in\\s+which\\s+year|what\\s+date|who|whom|whose|where|how\\s+many|how\\s+old|how\\s+far|how\\s+long|how\\s+tall|born|birth\\s*day|birthday|died|death|founded|invented|discovered|independence|anniversary|capital|population|father\\s+of|mother\\s+of|inventor\\s+of|day|year|date)\\b.*");
+
+	static boolean isPlainFactQuestion(String question) {
+		return question != null && PLAIN_FACT_QUESTION.matcher(question.strip()).matches();
+	}
+
 	/** Why the last call to hasUnsupportedTimeSensitiveClaims returned true, for the debug log. */
 	private String unsupportedClaimReason = "";
 
@@ -1062,7 +1119,14 @@ public final class AgentLoop {
 		boolean currentEvent = isCurrentEventQuestion(lowerQuestion);
 		boolean timeSensitive = ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(lowerQuestion).matches();
 		boolean currentVersion = ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lowerQuestion).matches();
-		if (!currentEvent && !timeSensitive && !currentVersion) {
+		/*
+		 * Plain factual questions ("India Independence day", "Father of computer") get
+		 * the number check alone. 2026-11-25: after fetching Wikipedia's Independence
+		 * Day page the local model answered "25 January 1897", Netaji's date from the
+		 * previous question, and nothing checked it.
+		 */
+		boolean numbersOnly = !currentEvent && !timeSensitive && !currentVersion;
+		if (numbersOnly && !isPlainFactQuestion(question)) {
 			return false;
 		}
 		StringBuilder fetched = new StringBuilder();
@@ -1125,7 +1189,8 @@ public final class AgentLoop {
 			}
 			evidence = evidence + yearEvidence;
 		}
-		String normalizedAnswer = normalizeForEvidence(Objects.requireNonNullElse(answer, ""));
+		// List numbering ("1. ", "2) ") is formatting, not a claim.
+		String normalizedAnswer = normalizeForEvidence(Objects.requireNonNullElse(answer, "").replaceAll("(?m)^\\s*\\d{1,2}[.)]\\s+", ""));
 		/*
 		 * A version string is a single claim. Checking its digits independently (for
 		 * example, "17", "0", "20", "1") can accidentally accept an old JDK version
@@ -1134,6 +1199,22 @@ public final class AgentLoop {
 		if (currentVersion && (!hasSupportedCurrentVersionClaim(lowerQuestion, answer, rawEvidence) || hasUnsupportedReleaseDateClaim(answer, rawEvidence))) {
 			unsupportedClaimReason = "version or release date not stated by the fetched pages";
 			return true;
+		}
+		/*
+		 * A decimal is one number. Voyager, 2026-11-26: "1.61 billion miles (2.59
+		 * billion km)" passed because, split at the point, "1" and "61" each occur on
+		 * NASA's page ("61,155 kph"); the page says 16.1 and 25.9. Versions (two or
+		 * more points) are checked above.
+		 */
+		if (!currentVersion) {
+			Matcher decimals = DECIMAL_NUMBER.matcher(Objects.requireNonNullElse(answer, ""));
+			while (decimals.find()) {
+				String decimal = decimals.group();
+				if (!Pattern.compile("(?<![\\d.,])" + Pattern.quote(decimal) + "(?![\\d]|\\.\\d)").matcher(rawEvidence).find()) {
+					unsupportedClaimReason = "number \"" + decimal + "\" does not occur in the fetched pages";
+					return true;
+				}
+			}
 		}
 		// Any numeric date, score, count, or year asserted in the answer must occur
 		// in the fetched page text. A URL alone is not evidence for the claim.
@@ -1144,6 +1225,9 @@ public final class AgentLoop {
 				unsupportedClaimReason = "number \"" + number + "\" does not occur in the fetched pages";
 				return true;
 			}
+		}
+		if (numbersOnly) {
+			return false;
 		}
 		// Validate direct sports/result claims as a phrase, not merely by checking
 		// whether each team's name happens to appear somewhere on a long page.
@@ -1357,7 +1441,44 @@ public final class AgentLoop {
 		if (researchBudget.fetchCount() >= researchBudget.maxFetches() || !context.allowsTool("web_fetch") || !toolRegistry.contains("web_fetch")) {
 			return;
 		}
+		fetchTrustedBirthDateCandidates(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, turnStartIndex);
+		if (ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))
+				|| researchBudget.searchCount() >= researchBudget.maxSearches() || researchBudget.fetchCount() >= researchBudget.maxFetches()
+				|| !context.allowsTool("web_search") || !toolRegistry.contains("web_search")) {
+			return;
+		}
+		/*
+		 * Netaji, 2026-11-26: the only trusted page in the first results ("Netaji
+		 * Jayanti") gave "23 January" with no year, the other results were blocked as
+		 * untrusted, and one search was left unused. Search the reference site whose
+		 * infobox states the full date, then fetch from those results.
+		 */
+		String query = birthDateRecoveryQuery(question);
+		ToolCall searchCall = new ToolCall("birth-date-evidence-search-" + iteration, "web_search", "{\"query\":\"" + escapeJson(query) + "\"}");
+		if (executedCallKeys.contains(searchCall.name() + "\n" + searchCall.argumentsJson())) {
+			return;
+		}
+		logDebug("Birth-date recovery: fetched pages lack a full birth date; searching a reference site: " + query);
+		// The first search produced no page with the full date: that is what permits the second.
+		researchBudget.markLastSearchAsInsufficient();
+		conversationHistory.add(Message.assistant("", List.of(searchCall)));
+		executeToolCalls(List.of(searchCall), conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement);
+		fetchTrustedBirthDateCandidates(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, turnStartIndex);
+	}
+
+	/** "When was Netaji born?" -> "site:en.wikipedia.org Netaji born". */
+	static String birthDateRecoveryQuery(String question) {
+		String subject = com.java.ai.cli.search.WebSearchDirective.strip(Objects.requireNonNullElse(question, ""))
+				.replaceAll("(?i)\\b(?:birthday|birth\\s+date|date\\s+of\\s+birth|when|was|were|is|born|the|of|please|what|exact|correct|tell|me|answer)\\b", " ")
+				.replaceAll("[^\\p{L}\\p{N}.' -]+", " ").replaceAll("\\s+", " ").trim();
+		return "site:en.wikipedia.org " + subject + " born";
+	}
+
+	private void fetchTrustedBirthDateCandidates(String question, List<Message> conversationHistory, Set<String> executedCallKeys, int iteration, ResearchBudget researchBudget,
+			ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement, int turnStartIndex) {
+		// Untrusted URLs would be blocked at fetch time anyway; skipping them keeps the log readable.
 		List<String> candidates = researchEnforcement.searchedUrls.stream().filter(url -> !researchEnforcement.fetchAttemptedUrls.contains(url))
+				.filter(url -> ResearchAnswerGuard.isTrustedBirthDateSourceUrl(researchEnforcement.originalSearchedUrls.getOrDefault(url, url)))
 				.sorted(Comparator.comparingInt((String url) -> birthDateUrlPriority(question, url)).reversed()).toList();
 		for (String candidateUrl : candidates) {
 			if (researchBudget.fetchCount() >= researchBudget.maxFetches() || ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))) {
@@ -2452,6 +2573,9 @@ public final class AgentLoop {
 
 	private ModelResponse researchLimitationResponse(String researchQuestion, List<Message> conversationHistory, ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement,
 			ModelStreamHandler handler) {
+		if (researchEnforcement.freeSearchOnly && !hasSuccessfulHttpFetch(conversationHistory)) {
+			return labelledMemoryAnswer(researchQuestion, conversationHistory, handler);
+		}
 		if (isFifaWorldCupWinnerQuestion(researchQuestion) && hasSuccessfulHttpFetch(conversationHistory)) {
 			ModelResponse eventAnswer = deterministicFifaWorldCupWinnerResponse(researchQuestion, conversationHistory, handler);
 			if (eventAnswer != null) {
@@ -2480,6 +2604,32 @@ public final class AgentLoop {
 			return new ModelResponse(disclosure);
 		}
 		return researchEnforcement.limitationResponse(conversationHistory, handler);
+	}
+
+	/**
+	 * The free search found nothing usable for a plain factual question. Answer from
+	 * the model's memory, but say so: its dates and names are often wrong. Asked
+	 * alone, without the earlier conversation, so a previous answer's date cannot
+	 * leak in ("25 January 1897" for India's independence).
+	 */
+	private ModelResponse labelledMemoryAnswer(String question, List<Message> conversationHistory, ModelStreamHandler handler) {
+		logDebug("Plain fact: the free search found nothing usable; answering from model memory, labelled unverified");
+		String label = "Not verified: the free web search (SearXNG) found no usable page, so this answer comes from the model's memory, which often gets dates and names wrong. "
+				+ "Add \"search web\" to check it with the search API.\n\n";
+		String content;
+		try {
+			ModelResponse response = chatModel.chat(List.of(systemPromptManager.systemMessage(),
+					Message.user(com.java.ai.cli.search.WebSearchDirective.strip(question) + "\n\nAnswer briefly from your own knowledge.")), List.of());
+			content = response == null || response.content() == null || response.content().isBlank() ? "I don't know." : response.content().strip();
+		} catch (RuntimeException exception) {
+			content = "I don't know.";
+		}
+		String answer = privacyFilter.filter(label + content);
+		conversationHistory.add(Message.assistant(answer));
+		if (handler != null) {
+			handler.onText(answer);
+		}
+		return new ModelResponse(answer);
 	}
 
 	private ModelResponse requestModel(List<Message> messages, List<ToolDefinition> tools, ModelStreamHandler handler) {
@@ -2563,7 +2713,8 @@ public final class AgentLoop {
 		 * This answer used to skip the claim check the normal path applies: a number
 		 * the model remembered could reach the user unverified. Fail closed instead.
 		 */
-		if (researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion()
+		if (((researchEnforcement.requiresSuccessfulFetch() && researchEnforcement.isTimeSensitiveFactQuestion())
+				|| (researchEnforcement.successfulFetch() && isPlainFactQuestion(researchQuestion)))
 				&& hasUnsupportedTimeSensitiveClaims(researchQuestion, content, currentTurnHistory(conversationHistory, turnStartIndex))) {
 			logDebug("Research grounding safeguard: final synthesis rejected: " + unsupportedClaimReason + "; rejected answer=\"" + abbreviateForLog(content) + "\"");
 			return unsupportedCurrentFactResponse(currentTurnHistory(conversationHistory, turnStartIndex), handler);
@@ -2807,7 +2958,7 @@ public final class AgentLoop {
 		if (normalized.isBlank() || !SIMPLE_CONVERSATION_REQUEST.matcher(normalized).matches()) {
 			return false;
 		}
-		return !ResearchEnforcementState.EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find() && !ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(normalized).matches()
+		return !ResearchEnforcementState.EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find() && !com.java.ai.cli.search.WebSearchDirective.isPresent(normalized) && !ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(normalized).matches()
 				&& !isCurrentEventQuestion(normalized) && !ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(normalized).matches();
 	}
 
@@ -2817,7 +2968,7 @@ public final class AgentLoop {
 			return false;
 		}
 		return ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(normalized).matches() || isCurrentEventQuestion(normalized)
-				|| ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(normalized).matches() || ResearchEnforcementState.EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find()
+				|| ResearchEnforcementState.TIME_SENSITIVE_FACT_REQUEST.matcher(normalized).matches() || ResearchEnforcementState.EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find() || com.java.ai.cli.search.WebSearchDirective.isPresent(normalized)
 				|| ResearchEnforcementState.EXPLICIT_FETCH_REQUEST.matcher(normalized).find();
 	}
 
@@ -2875,11 +3026,32 @@ public final class AgentLoop {
 	}
 
 	private ToolCall normalizeSearchToolCall(ToolCall requestedCall, ResearchEnforcementState researchEnforcement, ResearchBudget researchBudget, int iteration) {
+		ToolCall normalized = normalizeSearchQuery(requestedCall, researchEnforcement, researchBudget, iteration);
+		if (normalized == null || !"web_search".equals(normalized.name()) || !researchEnforcement.freeSearchOnly || normalized.argumentsJson().contains("\"freeOnly\"")) {
+			return normalized;
+		}
+		// Plain facts: SearXNG only, so no search-API credit is spent.
+		String arguments = normalized.argumentsJson().trim();
+		if (!arguments.endsWith("}")) {
+			return normalized;
+		}
+		return new ToolCall(normalized.id(), normalized.name(), arguments.substring(0, arguments.length() - 1) + ",\"engine\":\"searxng\",\"freeOnly\":true}");
+	}
+
+	private ToolCall normalizeSearchQuery(ToolCall requestedCall, ResearchEnforcementState researchEnforcement, ResearchBudget researchBudget, int iteration) {
 		if (requestedCall == null || !"web_search".equals(requestedCall.name())) {
 			return requestedCall;
 		}
 		try {
 			Object rawQuery = JsonParser.parseObject(requestedCall.argumentsJson()).get("query");
+			// "Rust latest version. eb earch": the instruction to search is not a search term.
+			if (rawQuery instanceof String directed && com.java.ai.cli.search.WebSearchDirective.isPresent(directed)) {
+				String stripped = com.java.ai.cli.search.WebSearchDirective.strip(directed);
+				if (!stripped.isBlank()) {
+					requestedCall = new ToolCall(requestedCall.id(), requestedCall.name(), "{\"query\":\"" + escapeJson(stripped) + "\"}");
+					rawQuery = stripped;
+				}
+			}
 			if (!(rawQuery instanceof String query) || query.isBlank() || searchQueryMatchesQuestion(researchEnforcement.question, query)) {
 				return requestedCall;
 			}
@@ -2951,6 +3123,15 @@ public final class AgentLoop {
 			 */
 			return "site:iso.org/standard ISO/IEC 9899 Programming languages C";
 		}
+		VersionSubject profiled = VersionProfiles.detect(question);
+		if (currentFact && profiled.isKnown() && profiled.profile().officialQuery() != null && ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches()) {
+			/*
+			 * From the profile. Emacs, 2026-11-25: the searches returned the FSF directory
+			 * ("30.2 (stable)", out of date: 31.1 came out 2026-08-24), Wikipedia and a
+			 * blog, never gnu.org/software/emacs, which lists releases newest first.
+			 */
+			return profiled.profile().officialQuery();
+		}
 		return limitQuery(topic + (currentFact ? " official current source" : " official source"));
 	}
 
@@ -2976,7 +3157,7 @@ public final class AgentLoop {
 	/** Products whose official page has its own recovery query (see buildRecoverySearchQuery). */
 	private static boolean hasOfficialRecoveryQuery(String question) {
 		VersionSubject subject = VersionProfiles.detect(question);
-		return subject.is("java") || subject.is("c");
+		return subject.is("java") || subject.is("c") || (subject.isKnown() && subject.profile().officialQuery() != null);
 	}
 
 	/** iso.org/standard/82075.html -> 82075; ISO numbers its pages in order, so a newer edition has a higher number. */
@@ -3124,7 +3305,7 @@ public final class AgentLoop {
 	}
 
 	private String cleanResearchQuery(String question) {
-		String query = normalizeResearchQuestion(question);
+		String query = com.java.ai.cli.search.WebSearchDirective.strip(normalizeResearchQuestion(question));
 		query = query.replaceAll("(?i)\\b(?:deep\\s+search(?:\\s+the)?\\s+web|deep\\s+search|search\\s+(?:the\\s+)?web|search\\s+again|search\\s+online|browse\\s+the\\s+web|research\\s+online)\\b", " ");
 		query = query.replaceAll("(?i)^\\s*(?:please\\s+)?(?:find|look\\s+up|search\\s+for|search|research)\\s+", " ");
 		query = query.replaceAll("[\\r\n\\t]+", " ").replaceAll("\\s+", " ").trim();
@@ -3444,6 +3625,10 @@ public final class AgentLoop {
 		private final String question;
 		private boolean requiresSuccessfulFetch;
 		private boolean researchAuthorized;
+		/** A plain factual question on the local model, researched because its memory is unreliable. */
+		private final boolean plainFactResearch;
+		/** Search with SearXNG only: plain facts do not spend search-API credits unless the user asks to search. */
+		private final boolean freeSearchOnly;
 		private final boolean searchForbidden;
 		private final boolean requiresOfficialSource;
 		private final boolean explicitlyRequestsCrawler;
@@ -3472,6 +3657,15 @@ public final class AgentLoop {
 		private boolean fetchBlockedForUntrustedBirthDateSource;
 
 		private ResearchEnforcementState(String question, boolean fetchAvailable) {
+			this(question, fetchAvailable, false);
+		}
+
+		/**
+		 * @param plainFactResearch a plain factual question on the local model
+		 *                          ("India Independence day"): research it, with the
+		 *                          free search engine unless the user asked to search
+		 */
+		private ResearchEnforcementState(String question, boolean fetchAvailable, boolean plainFactResearch) {
 			this.question = Objects.requireNonNullElse(question, "").trim();
 			this.fetchAvailable = fetchAvailable;
 			String normalized = this.question;
@@ -3491,7 +3685,7 @@ public final class AgentLoop {
 			boolean currentVersionQuestion = CURRENT_VERSION_REQUEST.matcher(normalized).matches();
 			boolean currentEventQuestion = isCurrentEventQuestion(normalized);
 			boolean timeSensitiveFactQuestion = TIME_SENSITIVE_FACT_REQUEST.matcher(normalized).matches();
-			boolean explicitWebResearch = EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find();
+			boolean explicitWebResearch = EXPLICIT_WEB_RESEARCH_REQUEST.matcher(normalized).find() || com.java.ai.cli.search.WebSearchDirective.isPresent(normalized);
 			boolean explicitFetchRequest = EXPLICIT_FETCH_REQUEST.matcher(normalized).find();
 			/*
 			 * Birth dates are easy to misstate and the answer is usually a single exact
@@ -3499,7 +3693,9 @@ public final class AgentLoop {
 			 * than trusting a model's memory. An explicit user instruction not to browse
 			 * still takes precedence.
 			 */
-			boolean birthDateQuestion = ResearchAnswerGuard.isBirthDateQuestion(normalized);
+			boolean birthDateQuestion = ResearchAnswerGuard.isBirthDateQuestion(normalized) || plainFactResearch;
+			this.plainFactResearch = plainFactResearch && !searchForbidden;
+			this.freeSearchOnly = this.plainFactResearch && !explicitWebResearch && !currentVersionQuestion && !currentEventQuestion && !timeSensitiveFactQuestion;
 			this.researchAuthorized = !searchForbidden && (birthDateQuestion || explicitFetchRequest || OFFICIAL_SOURCE_REQUEST.matcher(normalized).find() || explicitWebResearch || currentVersionQuestion
 					|| currentEventQuestion || timeSensitiveFactQuestion);
 			this.officialHosts = officialHostsFor(normalized);

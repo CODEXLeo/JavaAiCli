@@ -29,6 +29,25 @@ public final class WebClient implements WebPageFetcher {
 		this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(configuration.timeoutSeconds())).followRedirects(HttpClient.Redirect.NEVER).build();
 	}
 
+	/** Retry-After in seconds, capped at 8 s; 3 s when absent or given as a date. */
+	static long retryAfterMillis(String retryAfter) {
+		try {
+			long seconds = Long.parseLong(java.util.Objects.requireNonNullElse(retryAfter, "").trim());
+			return Math.max(0, Math.min(seconds, 8)) * 1000L;
+		} catch (NumberFormatException exception) {
+			return 3000L;
+		}
+	}
+
+	private static void sleepQuietly(long millis) {
+		try {
+			Thread.sleep(millis);
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("Web fetch was interrupted.", exception);
+		}
+	}
+
 	public WebFetchResult fetch(String url) {
 		WebPage page = fetchPage(url, 1);
 		return new WebFetchResult(page.requestedUrl(), page.finalUrl(), page.statusCode(), page.contentType(), page.title(), page.text());
@@ -41,6 +60,7 @@ public final class WebClient implements WebPageFetcher {
 		}
 		URI requestedUri = UrlPolicy.validate(url);
 		URI currentUri = requestedUri;
+		boolean retriedAfterTooManyRequests = false;
 		for (int redirectCount = 0;; redirectCount++) {
 			UrlPolicy.validate(currentUri.toString());
 			UrlPolicy.validateResolvedAddresses(currentUri);
@@ -75,6 +95,18 @@ public final class WebClient implements WebPageFetcher {
 				UrlPolicy.validate(redirectUri.toString());
 				UrlPolicy.validateResolvedAddresses(redirectUri);
 				currentUri = redirectUri;
+				continue;
+			}
+			if (statusCode == 429 && !retriedAfterTooManyRequests) {
+				/*
+				 * gnu.org, 2026-11-26: four fetches within half a minute; the second to fourth
+				 * answered 429 Too Many Requests, including the page listing Emacs releases.
+				 * Wait as asked (at most 8 s, 3 s when the server does not say) and ask once more.
+				 */
+				closeQuietly(response.body());
+				retriedAfterTooManyRequests = true;
+				redirectCount--;
+				sleepQuietly(retryAfterMillis(response.headers().firstValue("Retry-After").orElse("")));
 				continue;
 			}
 			if (statusCode < 200 || statusCode >= 300) {

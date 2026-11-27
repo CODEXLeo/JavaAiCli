@@ -833,7 +833,7 @@ class StructuredVersionAnswerTest {
 		return agent.chat(question);
 	}
 
-	private static ChatModel scriptedModel(Function<List<Message>, ModelResponse> script) {
+	static ChatModel scriptedModel(Function<List<Message>, ModelResponse> script) {
 		return new ChatModel() {
 
 			@Override
@@ -853,7 +853,7 @@ class StructuredVersionAnswerTest {
 		};
 	}
 
-	private static Tool tool(String name, Function<ToolCall, String> body) {
+	static Tool tool(String name, Function<ToolCall, String> body) {
 		return new Tool() {
 
 			@Override

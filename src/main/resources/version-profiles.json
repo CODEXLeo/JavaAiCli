@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, fetched directly when nothing else establishes the version (a search finds it if the address fails). releaseCadenceMonths: usual months between major releases; an answer resting on an older release date says a newer one may exist.",
+  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, fetched directly when nothing else establishes the version (a search finds it if the address fails). releaseCadenceMonths: usual months between major releases; an answer resting on an older release date says a newer one may exist. officialQuery: a search that finds the official release page when general searches return only third-party pages.",
   "profiles": [
     {
       "id": "java",
@@ -365,6 +365,20 @@
       "releaseUrlHints": [],
       "rejectUrlHints": [],
       "scopedUrls": []
+    },
+    {
+      "id": "emacs",
+      "name": "Emacs",
+      "subject": "\\b(?:gnu\\s+)?emacs\\b",
+      "extraSubjectWords": ["gnu"],
+      "answerVersion": "\\bEmacs\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+)?)\\b",
+      "evidenceProduct": "emacs",
+      "versionSources": ["gnu.org/software/emacs"],
+      "docsHosts": ["gnu.org/software/emacs/manual"],
+      "releaseUrlHints": ["software/emacs", "news", "release"],
+      "rejectUrlHints": ["manual"],
+      "scopedUrls": [],
+      "officialQuery": "site:gnu.org/software/emacs Emacs releases"
     }
   ]
 }

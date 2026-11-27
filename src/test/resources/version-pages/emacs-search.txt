@@ -1,0 +1,23 @@
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: Emacs latest version
+Results: 4
+
+1. Emacs - Free Software Directory
+URL: https://directory.fsf.org/emacs.html
+Snippet: version 30.2 (stable)   released on 14 August 2025 OpenPGP signature URL:  Accepts cryptocurrency donations. VCS Checkout Categories Licensing License Verified by Verified on Notes License Verified by Genium, ksiewicz Verified on 28 February 2025 Leaders and contributors Contact(s),Role Richard Stallman,co-maintainer Eli Zaretskii,co-maintainer Sean Whitton (Spwhitton),co-maintainer Stefan Kangas,co-maintainer Andrea Corallo,co-maintainer
+
+2. Emacs - Wikipedia
+URL: https://en.wikipedia.org/wiki/Emacs
+Snippet: Emacs (/ˈiːmæks/ ⓘ), originally named EMACS (an acronym for "Editor Macros"), is a family of text editors that are characterized by their extensibility. The manual for the most widely used variant, GNU Emacs, describes it as "the extensible, customizable, self-documenting, real-time display editor". Development of the first Emacs began in the mid-1970s, and work on GNU Emacs, directly descended from the original, is ongoing; its latest version is 31.1 Edit this on Wikidata, released 24 August [...] Lucid Emacs, based on an early alpha version of GNU Emacs 19, was developed beginning in 1991 by Jamie Zawinski and others at Lucid Inc. One of the best-known early forks in free software development occurred when the codebases of the two Emacs versions diverged and the separate development teams ceased efforts to merge them back into a single program. Lucid Emacs has since been renamed XEmacs. Its development is currently very slow, with the most recent stable version 21.4.22 released in
+
+3. What's New in Emacs 30.1? - Mastering Emacs
+URL: https://www.masteringemacs.org/article/whats-new-in-emacs-301
+Snippet: Emacs 30.1 is upon us, and it’s time for another bumper release full of new features and improvements. As always, I have taken the time to go through most of the changes in Emacs 30.1 and annotated them to give perspective and clarity. Here is but a few of the highlights in 30.1: [...] Try Mastering Emacs for free! Are you struggling with the basics? Have you mastered movement and editing yet? When you have read Mastering Emacs you will understand Emacs. Mastering Emacs About Article Index Reading Guide My Emacs Packages The Mastering Emacs ebook cover art Emacs 29 Edition is out now! Read a Free Sample Learn More What’s New in Emacs 30.1? What is new in Emacs 30.1? I go through every change in the NEWS file and talk about the most interesting and useful changes. [...] I will, as per usual, begin to update my book, Mastering Emacs, so it includes these latest changes. Until then, and for the next couple of days, you can enjoy a 30% discount on my book. Enjoy! Installation Changes in Emacs 30.1 Native compilation is now enabled by default. 'configure' will enable the Emacs Lisp native compiler, so long as libgccjit is present and functional on the system. To disable native compilation, configure Emacs with the option: ./configure --with-native-compilation=no
+
+4. GNU Emacs For Mac OS X
+URL: https://emacsformacosx.com
+Snippet: Home  Builds  How To  RSS  About  Donate  Donors GNU Emacs For Mac OS X Pure builds of Emacs for Mac OS X. No extras! No nonsense! Download Emacs Version 31.1 Universal Binary (170.871 MB) Released 2026-08-24 Usually there's a nifty page here with a big download button. But you are using a browser which doesn't support SVG and so you get the boring looking page. © 2009 - 2026 David Caldwell

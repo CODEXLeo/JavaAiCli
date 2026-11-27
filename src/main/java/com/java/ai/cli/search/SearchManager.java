@@ -468,7 +468,7 @@ public final class SearchManager {
 	}
 
 	private String buildFallbackQuery(String originalQuery, int stage) {
-		String clean = Objects.requireNonNullElse(originalQuery, "")
+		String clean = WebSearchDirective.strip(Objects.requireNonNullElse(originalQuery, ""))
 				.replaceAll("(?i)\\b(?:please|sure|deep search(?: the)? web|" + "search the web|search again|find out|" + "look up online|exact correct answer|for me)\\b", " ").replaceAll("\\s+", " ")
 				.trim();
 		String normalized = normalizeText(clean);
@@ -582,7 +582,7 @@ public final class SearchManager {
 	}
 
 	private SearchRequest requestWithNormalizedQuery(SearchRequest request) {
-		String query = request.query();
+		String query = WebSearchDirective.strip(request.query());
 		String normalized = query.replaceAll("(?i)\\b(?:sure|please|can you|could you|would you|deep search(?: the)? web|search the web|search again|find out|look up online)\\b", " ")
 				.replaceAll("(?i)\\b(?:and then|for me)\\b", " ").replaceAll("\\s+", " ").trim();
 			normalized = SearchQueryNormalizer.normalize(normalized);
