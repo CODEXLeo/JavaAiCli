@@ -2,7 +2,7 @@
 
 ## The 30-second version
 
-> I built a command-line AI agent in plain Java 25, with no framework. It answers questions with a local 3-billion-parameter model on a 4 GB GPU, or with OpenAI or Ollama Cloud, and for anything that can change after training it searches the web and answers only from pages it actually fetched. A model that small invents versions, dates and URLs, so the application does the judging: what may be fetched, which sources are official, whether every number in the answer is on a fetched page. For version questions it builds the answer from the official page itself. It has an evaluation command that grades models on a fixed question set, with record-and-replay so CI can run the same evaluation offline.
+> I built a command-line AI agent in plain Java 25, with no framework. It answers questions with a local 3-billion-parameter model on a 4 GB GPU, or with OpenAI or Ollama Cloud, and for anything that can change after training it searches the web and answers only from pages it actually fetched. A model that small invents versions, dates and URLs, so the application does the judging: what may be fetched, which sources are official, whether every number in the answer is on a fetched page. For version questions it builds the answer from the official page itself. It has an evaluation command that grades models on a fixed question set, with record-and-replay so CI can run the same evaluation offline. On that set, the local 3B model, Ollama Cloud and OpenAI all answer 14 of 14 correctly; the local model started at 8, and every fix that got it to 14 came from reading its recorded runs.
 
 ## The two-minute version
 
@@ -10,19 +10,47 @@
 2. **Approach.** Treat the model as an untrusted component. It proposes searches, fetches and answers; the application checks each one against explicit rules and the evidence fetched in this turn, and fails closed with "I couldn't verify" when the evidence is missing.
 3. **Architecture.** Layered: entry points, the agent loop, pure rule packages (classify, query, evidence, answer), infrastructure (search engines, web client, tools, providers), core types. An architecture test enforces the dependency direction on every build.
 4. **Generalization.** Product knowledge is data: 16 product profiles in JSON (official sites, the sentences official pages use, ranking rules) and trusted-site lists in a second JSON file. Adding a product is a JSON edit plus a replay test.
-5. **Evidence of quality.** 458 offline tests, many replaying real runs from captured pages; an evaluation command with correct/refused/wrong grading per model; 62 decision records linking each defensive rule to the run that needed it.
+5. **Evidence of quality.** 475 offline tests, many replaying real runs from captured pages; an evaluation command with correct/refused/wrong grading per model; 69 decision records linking each defensive rule to the run that needed it.
+6. **Results.** All three models answer 14 of 14 on the question set, and CI replays those 42 recorded answers on every push, failing if any that was correct stops being correct.
 
 ## Numbers
 
 | | |
 |---|---|
 | Language, build | Java 25, Maven, JUnit; no framework, no LLM library |
-| Size | 113 main classes, about 19,500 lines; 80 test classes, 458 tests |
+| Size | 114 main classes, about 19,700 lines; 86 test classes, 475 tests |
 | Models | Ollama local (qwen2.5-coder:3b), Ollama Cloud, OpenAI; automatic routing |
 | Search | Tavily and Brave APIs when keyed; Google, Bing, DuckDuckGo, SearXNG |
 | Product profiles | 16 (Java, Spring Boot, Python, Android, Windows, Node, Ollama, Maven, Gradle, Kotlin, Rust, Go, Docker, Kubernetes, C, Emacs) |
 | Research budget | 2 searches and 2 fetches per question, plus named one-off grants |
 | Refactoring | `AgentLoop` from 4,813 lines to about 1,250, split into a turn state, a tool executor, a recovery component and four rule packages |
+| Decision records | 69, each tied to the run that needed it ([decisions.md](decisions.md)) |
+| CI | GitHub Actions: tests and the evaluation replay on every push, about 40 seconds |
+
+## Evaluation results (2026-11-28)
+
+Fourteen questions: nine current versions (Java, Java LTS, Python, Spring Boot, Android, Emacs, C, Go, Rust), a recent event (FIFA World Cup 2026), two dates the small model gets wrong from memory, a plain fact and a question that needs no research. Graded correct, refused ("I couldn't verify") or wrong.
+
+| Model | First run | After the fixes |
+|---|---|---|
+| qwen2.5-coder:3b, local, 4 GB GPU | 8 correct, 5 refused, 1 wrong | **14 / 14** |
+| glm-5.3-flash, Ollama Cloud | 12 correct, 2 refused | **14 / 14** |
+| gpt-6-luna, OpenAI | 12 correct, 2 graded wrong | **14 / 14** |
+
+The two "wrong" OpenAI answers were the question set's fault, not the model's: Rust 1.100.1 had been released the day before, and the India question demanded a year it does not ask for. Both were fixed in the question set, not the application.
+
+What the runs exposed and how each was fixed, each found by replaying the recorded run and each with a test that fails without it (D-63 changed no score; the others turned refusals into correct answers):
+
+| Record | Cause | Fix |
+|---|---|---|
+| D-63 | OpenAI printed its own hosted-tool citation markers ("citeturn?") | Strip model markup from every response |
+| D-64, D-65 | iso.org blocks the fetcher (HTTP 403); the search API's copy runs table cells together | Use the search API's extracted copy; read the run-together status text |
+| D-66 | The 3B model asked for one search result at a time, so it never saw the official page | The model may raise the result count, never lower it |
+| D-67 | Oracle's support roadmap lists the LTS releases instead of saying "latest LTS" | Read the list, take the highest version |
+| D-68 | Both fetches went to stale pages before the release page turned up | One more fetch, once, for an official release page |
+| D-69 | The Emacs development manual's FAQ calls a development build "current" | Manuals and API docs are not release evidence |
+
+The point to make: the small model's score came up by changing the application, not the model, and the recordings prove each change.
 
 ## Walkthrough for a screen share
 
@@ -31,7 +59,8 @@
 3. `AgentLoop.runTurn` and `handleFinalAnswer`: the loop is a list of named checks, each returning an answer, a retry or "pass".
 4. `version-profiles.json`, Java entry: `statements`, `resultScores`, `officialQuery`.
 5. A replay test, for example `Run1128cReplayTest`, next to its record in [decisions.md](decisions.md).
-6. `scripts/demo.sh live`: three live questions with the research log on.
+6. [Evaluation results](#evaluation-results-2026-11-28): the before-and-after table, then one fix (D-66) in code and its test.
+7. `scripts/demo.sh live`: three live questions with the research log on.
 
 ## Questions you should expect
 
@@ -51,10 +80,10 @@ A fetch is allowed only for a URL that a search returned this turn, that the use
 It proves that a value is on the page, not that the page says it in the sense the answer uses. A page listing "Python 3.13.1" in a changelog would support "the latest Python is 3.13.1". That is why version answers are built from page structure instead, and why sources are restricted to official sites or two agreeing independent reports. A stronger check would be entailment: a second model, or the same model with a narrow prompt, asked whether the passage states the claim. I would add that as another check in the same chain.
 
 **How do you evaluate it?**
-`/eval` or `EvalMain` runs a fixed question set (current versions, a recent event, dates the small model gets wrong, a no-research control) against each model and grades every answer correct, refused or wrong. Refused is the safe failure, so it is counted separately from wrong. A live run can record a cassette per question (every model response and tool result), and a replay runs the real application code against it with no network. CI replays the cassettes and fails on any wrong answer.
+`/eval` or `EvalMain` runs a fixed question set (current versions, a recent event, dates the small model gets wrong, a no-research control) against each model and grades every answer correct, refused or wrong. Refused is the safe failure, so it is counted separately from wrong. A live run can record a cassette per question (every model response and tool result), and a replay runs the real application code against it with no network. CI replays the cassettes on every push. Practice cassettes must be correct; recordings of real models must not regress, so an answer that was correct when recorded must stay correct. Today all three models score 14 of 14 and CI replays those 42 answers in about 40 seconds.
 
 **Isn't the replay testing nothing, if the model output is recorded?**
-It tests everything between the model and the tools: question classification, the research policy, query building, ranking, the evidence checks and the answers built from pages. That is where my code is. If I change the ranking and the app fetches a different page, the replay diverges and says which call was not recorded; if I change an evidence rule and the answer changes, the grade changes. The seed cassettes in the repository use a scripted model over captured pages; cassettes recorded from real models test the models as well.
+It tests everything between the model and the tools: question classification, the research policy, query building, ranking, the evidence checks and the answers built from pages. That is where my code is. If I change the ranking and the app fetches a different page, the replay diverges and says which call was not recorded; if I change an evidence rule and the answer changes, the grade changes. The repository holds both: practice cassettes, where a scripted model works over captured pages, and recordings of all three real models. Each cassette also stores the expected answer as of the day it was recorded, so a replay stays correct after a newer release changes the question set.
 
 **What happens when Java 28 is released?**
 Live answers say JDK 28, and the evaluation grades them wrong until the question set is updated. That is intended: a set that accepted any version would not catch a wrong one. The application itself needs no change, because the version comes from the official page.
@@ -63,14 +92,16 @@ Live answers say JDK 28, and the evaluation grades them wrong until the question
 Entry points, then orchestration (`agent`), then pure rules (`agent.question`, `agent.query`, `agent.evidence`, `agent.answer`), then infrastructure (`search`, `web`, `tool`, `version`, `provider`), then core types (`model`, `config`, `security`). `ArchitectureTest` parses the sources and fails if infrastructure imports the agent, if a rule package calls back into the loop, or if a new package cycle appears. Two cycles are accepted on purpose: a package holding an interface and the factory for its adapters.
 
 **What was the hardest bug?**
-Pick one record from [decisions.md](decisions.md). A good one is D-62: in a local run, "Netaji birthday" ended with no answer although a second search would have found one. The only search result was on an untrusted site, so its fetch was blocked; the budget then refused the model's second search seven times, because it only allowed a retry after a fetch. The fix was one rule, that a fetch blocked for source quality marks the search as failed. The regression test fails on the old code and passes on the new.
+Pick one record from [decisions.md](decisions.md). The most instructive is D-66: the local model scored 8 of 14, and replaying its recordings showed it sent `"maxResults": 1` with nearly every search, so the official page was never among the results. One line (the model may raise the result count, never lower it) fixed three refusals, and the next run scored 14. It shows why recording runs matters: from the outside it looked like the model was bad at research.
+
+Another is D-62: in a local run, "Netaji birthday" ended with no answer although a second search would have found one. The only search result was on an untrusted site, so its fetch was blocked; the budget then refused the model's second search seven times, because it only allowed a retry after a fetch. The fix was one rule, that a fetch blocked for source quality marks the search as failed. The regression test fails on the old code and passes on the new.
 
 **Why so many special rules? Isn't that overfitting?**
 Each rule came from a real failure, and the generalization pass removed the product-specific ones. Java, Python and Spring Boot used to have their own code paths; now all products go through the same generic code, driven by profile data. What remains in code are general rules (a page about one release line cannot prove the newest release; a release candidate is not a release), each recorded with the run that needed it and covered by a replay test.
 
 **What would you do next?**
 - An entailment check for claims, as above.
-- Record cassettes from all three models on a schedule, and track accuracy over time.
+- Record all three models on a schedule, track accuracy over time, and grow the question set beyond 14.
 - Replace the scraped search engines, which break whenever their HTML changes, with API engines only.
 - Split `AgentLoop` further: the final-answer checks could be a list of `AnswerCheck` objects instead of methods, which would make the order configurable and each check testable alone.
 - Multilingual questions: the classifiers are English regexes today.
@@ -80,5 +111,6 @@ Each rule came from a real failure, and the generalization pass removed the prod
 - Much of the classification is regular expressions in English. It is fast and testable, but brittle with phrasing it has not seen.
 - The claim check is lexical (see above).
 - The scraped search engines are fragile. Tavily or Brave keys make research reliable.
-- The seed evaluation is ten questions with a scripted model; it guards the pipeline, not model quality. Live and recorded runs measure the models.
+- The question set is small (14 questions), and grading is by pattern: it checks that the expected value is in the answer, not that the rest of the answer is true. A local answer that gave the right day for India's Independence Day but wrongly said it marked the birth of the Republic would pass.
+- Expected answers go stale: a new release makes a live run grade the new, correct answer as wrong until the question set is updated (Rust 1.100.1 did, one day after the set was written).
 - `AgentLoop` is still the largest class, at about 1,250 lines.

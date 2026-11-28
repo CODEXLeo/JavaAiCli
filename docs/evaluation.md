@@ -2,6 +2,10 @@
 
 A fixed question set, asked of one or more models, with every answer graded automatically. It answers two questions: how good is each model with this application, and did a code change make any answer worse?
 
+## Latest results
+
+2026-11-28, all 14 questions: qwen2.5-coder:3b (local), glm-5.3-flash (Ollama Cloud) and gpt-6-luna (OpenAI) each 14 of 14. The first live runs scored 8, 12 and 12; the fixes are records D-63 to D-69 in [decisions.md](decisions.md), and the before-and-after is in [interview.md](interview.md#evaluation-results-2026-11-28). The recordings are in `src/test/resources/eval-cassettes/` and CI replays them on every push.
+
 ## Grades
 
 | Grade | Meaning |
