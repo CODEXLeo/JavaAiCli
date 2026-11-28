@@ -40,10 +40,8 @@ public record WebFetchConfig(String userAgent, int timeoutSeconds, int maxRespon
 	private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
 
 	/**
-	 * Wikimedia sites. On 2026-11-25 Wikipedia answered 403 without a contact email in
-	 * the User-Agent and 200 with one, while oracle.com answered 403 with the email and
-	 * 200 without. So the email goes only to these sites, which require it; every other
-	 * site gets the plain user agent and never sees the address.
+	 * Wikimedia sites. So the email goes only to these sites, which require it; every other site
+	 * gets the plain user agent and never sees the address. (D-42)
 	 */
 	private static final List<String> WIKIMEDIA_DOMAINS = List.of("wikipedia.org", "wikimedia.org", "wiktionary.org", "wikidata.org", "wikiquote.org", "wikibooks.org",
 			"wikisource.org", "wikinews.org", "wikiversity.org", "wikivoyage.org", "mediawiki.org");
@@ -56,11 +54,9 @@ public record WebFetchConfig(String userAgent, int timeoutSeconds, int maxRespon
 	}
 
 	/**
-	 * "JavaAiCli/0.0.1" plus "(you@example.com)" when a contact email is set.
-	 * Wikipedia refuses clients that give no contact: on 2026-11-24 every variant
-	 * with a URL as contact got 403 and "JavaAiCli/0.0.1 (email)" got 200. Anything
-	 * that is not a plain email address is ignored, so a value from .env can never
-	 * inject other header text.
+	 * "JavaAiCli/0.0.1" plus "(you@example.com)" when a contact email is set. Anything that is
+	 * not a plain email address is ignored, so a value from .env can never inject other header
+	 * text. (D-43)
 	 */
 	public static String userAgentWithContact(String userAgent, String contact) {
 		if (contact == null || !EMAIL.matcher(contact.strip()).matches()) {

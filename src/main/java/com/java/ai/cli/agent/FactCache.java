@@ -39,9 +39,7 @@ final class FactCache {
 	static final int MAXIMUM_AGE_DAYS = 365;
 
 	/*
-	 * 2026-11-28 project review: "Who is the CEO of Netflix", "How far is Voyager 1
-	 * from Earth", "What is the population of India" and "How old is Sachin
-	 * Tendulkar" all passed as plain facts and would have been replayed for ever.
+	 * Questions whose answer changes over time are never cached, even when they look like plain facts. (D-13)
 	 */
 	private static final java.util.regex.Pattern ALWAYS_CHANGING = java.util.regex.Pattern.compile("(?i)\\b(?:who\\s+(?:is|are)|who's|current(?:ly)?|now|still|today|tonight|"
 			+ "this\\s+(?:week|month|year)|latest|population|how\\s+old|age|ages|how\\s+far|distance|net\\s+worth|worth|price|prices|cost|costs|rate|rates|rank|ranked|ranking|"

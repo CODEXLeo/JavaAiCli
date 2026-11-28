@@ -1,5 +1,8 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.answer.EventResults;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,12 +20,12 @@ import com.java.ai.cli.model.Message;
 import com.java.ai.cli.model.ModelInfo;
 import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.search.ExtractedPageText;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.tool.search.WebFetchTool;
 import com.java.ai.cli.web.PageText;
 import com.java.ai.cli.web.WebFetchResult;
@@ -180,6 +183,6 @@ class FifaResultEvidenceTest {
 		// claim second FIFA World Cup title", which gave "New Jersey Spain won the 2026 FIFA World Cup".
 		String page = com.java.ai.cli.version.StructuredVersionEvidenceTest.realPage("fifa-inside-spain-crowned.txt");
 		org.junit.jupiter.api.Assertions.assertEquals("Spain",
-				AgentLoop.extractFifaWorldCupWinner("2026", "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey", page));
+				EventResults.extractFifaWorldCupWinner("2026", "https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey", page));
 	}
 }

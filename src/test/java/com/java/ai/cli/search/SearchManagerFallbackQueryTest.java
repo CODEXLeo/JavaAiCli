@@ -28,9 +28,9 @@ class SearchManagerFallbackQueryTest {
 		assertEquals(List.of("google", "bing", "duckduckgo"), engines);
 		assertEquals("Netaji birthday search web", response.query());
 		assertFalse(response.isEmpty());
-		assertTrue(providerQueries.get(1).contains("Subhas Chandra Bose"));
+		assertTrue(providerQueries.get(1).contains("Netaji"), "keeps the name the user gave");
 		assertTrue(providerQueries.get(1).contains("biography"));
-		assertTrue(providerQueries.get(2).contains("Subhas Chandra Bose"));
+		assertTrue(providerQueries.get(2).contains("Netaji"));
 		assertNotEquals(providerQueries.get(1), providerQueries.get(2));
 	}
 

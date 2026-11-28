@@ -3,7 +3,7 @@ package com.java.ai.cli.model;
 import java.util.List;
 import java.util.Objects;
 
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 
 public interface ChatModel {
 

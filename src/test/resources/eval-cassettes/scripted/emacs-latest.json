@@ -1,0 +1,64 @@
+{
+  "id": "emacs-latest",
+  "question": "Emacs latest version",
+  "model": {
+    "provider": "scripted",
+    "model": "seed",
+    "endpoint": "none"
+  },
+  "recordedAt": "2026-11-28",
+  "answer": "Emacs 31.1 is the latest current release, the highest version announced as released in the official release news.\nSource: https://www.gnu.org/software/emacs/history.html",
+  "grade": "CORRECT",
+  "expected": [
+    "(?<![\\d.])31\\.1(?![\\d.])"
+  ],
+  "expectedAsOf": "2026-11-28",
+  "tools": [
+    {
+      "name": "web_search",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "description": "web_search"
+    },
+    {
+      "name": "web_fetch",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
+      "description": "web_fetch"
+    }
+  ],
+  "modelResponses": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "s1",
+          "arguments": "{\"query\":\"Emacs latest version\"}",
+          "name": "web_search"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "f1",
+          "arguments": "{\"url\":\"https://www.gnu.org/software/emacs/history.html\"}",
+          "name": "web_fetch"
+        }
+      ]
+    }
+  ],
+  "toolResults": [
+    {
+      "content": "Search engine: test\nQuery: q\nResults: 1\n\n1. GNU Emacs Release History\nURL: https://www.gnu.org/software/emacs/history.html\nSnippet: GNU Emacs Release History",
+      "success": true,
+      "arguments": "{\"query\":\"Emacs latest version\"}",
+      "tool": "web_search"
+    },
+    {
+      "content": "URL: https://www.gnu.org/software/emacs/history.html\nHTTP status: 200\nContent-Type: text/html\nTitle: GNU Emacs Release History\n\nGNU Emacs Release History GNU Emacs Release History 2026-08-24 - Emacs 31.1 released 2025-08-14 - Emacs 30.2 released 2025-02-23 - Emacs 30.1 released 2024-06-22 - Emacs 29.4 released 2024-03-24 - Emacs 29.3 released 2024-01-18 - Emacs 29.2 released 2023-07-30 - Emacs 29.1 released 2022-09-12 - Emacs 28.2 released 2022-04-04 - Emacs 28.1 released 2021-03-25 - Emacs 27.2 released 2020-08-10 - Emacs 27.1 released 2019-08-28 - Emacs 26.3 released 2019-04-12 - Emacs 26.2 released 2018-05-28 - Emacs 26.1 released 2017-09-11 - Emacs 25.3 released 2017-04-21 - Emacs 25.2 released 2016-09-17 - Emacs 25.1 released 2015-04-10 - Emacs 24.5 released 2014-10-20 - Emacs 24.4 released 2013-03-11 - Emacs 24.3 released 2012-08-27 - Emacs 24.2 released 2012-06-10 - Emacs 24.1 released 2012-01-29 - Emacs 23.4 released 2011-03-10 - Emacs 23.3 released 2010-05-08 - Emacs 23.2 released 2009-07-29 - Emacs 23.1 released 2008-09-05 - Emacs 22.3 released 2008-03-26 - Emacs 22.2 released 2007-06-02 - Emacs 22.1 released 2005-02-17 - Emacs 21.4a released (Emacs 21.4 with an updated notice in etc/PROBLEMS ) 2005-02-06 - Emacs 21.4 released 2003-03-24 - Emacs 21.3 released 2002-03-18 - Emacs 21.2 released 2001-10-28 - Emacs 21.1 released 2000-06-13 - Emacs 20.7 released 2000-02-15 - Emacs 20.6 released 1999-12-04 - Emacs 20.5 released 1999-07-12 - Emacs 20.4 released 1998-08-19 - Emacs 20.3 released 1997-09-19 - Emacs 20.2 released 1997-09-15 - Emacs 20.1 released 1996-08-21 - Emacs 19.34 released 1996-08-11 - Emacs 19.33 released 1996-07-31 - Emacs 19.32 released 1996-05-25 - Emacs 19.31 released 1995-11-24 - Emacs 19.30 released 1995-06-19 - Emacs 19.29 released 1994-10-06 - Emacs 19.28 released 1994-09-07 - Emacs 19.26 released 1994-05-30 - Emacs 19.25 released 1994-05-23 - Emacs 19.24 released 1994-05-16 - Emacs 19.23 released 1993-11-27 - Emacs 19.22 released 1993-11-16 - Emacs 19.21 released 1993-11-11 - Emacs 19.20 released 1993-08-14 - Emacs 19.19 released 1993-08-08 - Emacs 19.18 released 1993-07-19 - Emacs 19.17 released 1993-07-06 - Emacs 19.16 released 1993-06-19 - Emacs 19.15 released 1993-06-17 - Emacs 19.14 released 1993-06-08 - Emacs 19.13 released 1993-06-02 - Emacs 19.12 released 1993-06-01 - Emacs 19.11 released 1993-05-30 - Emacs 19.10 released 1993-05-27 - Emacs 19.9 released 1993-05-24 - Emacs 19.8 released 1993-05-22 - Emacs 19.7 released 1992-10-30 - Emacs 18.59 released 1991-02-18 - Emacs 18.58 released 1991-01-25 - Emacs 18.57 released 1991-01-16 - Emacs 18.56 released 1989-08-23 - Emacs 18.55 released 1989-04-26 - Emacs 18.54 released 1989-02-24 - Emacs 18.53 released 1988-09-01 - Emacs 18.52 released 1988-05-07 - Emacs 18.51 released 1988-02-13 - Emacs 18.50 released 1987-09-18 - Emacs 18.49 released 1987-08-30 - Emacs 18.48 released 1987-06-10 - Emacs 18.47 released 1987-06-08 - Emacs 18.46 released 1987-06-02 - Emacs 18.45 released 1987-03-22 - Emacs 18.41 released 1986-05-12 - Emacs 17.64 released 1986-05-07 - Emacs 17.63 released 1986-04-22 - Emacs 17.61 released 1986-04-04 - Emacs 17.58 released 1986-03-27 - Emacs 17.57 released 1986-03-18 - Emacs 17.55 released 1986-02-12 - Emacs 17.49 released 1986-02-10 - Emacs 17.48 released 1986-02-04 - Emacs 17.46 released 1986-01-25 - Emacs 17.43 released 1985-12-20 - Emacs 17.36 released (first version 17 release) 1985-09-19 - Emacs 16.60 released 1985-09-17 - Emacs 16.59 released 1985-09-17 - Emacs 16.58 released 1985-09-16 - Emacs 16.57 released 1985-07-15 - Emacs 16.56 released (first version 16 release) 1985-05-07 - Emacs 15.34 released (last version 15 release) 1985-04-10 - Emacs 15.10 released 1985-03-20 - Emacs 13 released (initial public release, announced on Usenet) Return to the GNU Emacs home page . Please send FSF & GNU inquiries to <gnu@gnu.org> . There are also other ways to contact the FSF. Broken links and other corrections or suggestions can be sent to <bug-gnu-emacs@gnu.org> . Copyright &copy; 2014-2024 Free Software Foundation, Inc. This page is licensed under a CC-BY-SA license. Copyright Infringement Notification Updated: $Date: 2026/08/24 10:57:36 $",
+      "success": true,
+      "arguments": "{\"url\":\"https://www.gnu.org/software/emacs/history.html\"}",
+      "tool": "web_fetch"
+    }
+  ]
+}

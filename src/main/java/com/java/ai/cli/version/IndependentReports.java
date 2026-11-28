@@ -1,11 +1,12 @@
 package com.java.ai.cli.version;
 
+import com.java.ai.cli.source.TrustedSources;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -13,22 +14,20 @@ import java.util.regex.Pattern;
 
 /**
  * The latest stable version as stated by independent, established tech sites,
- * for products whose own pages do not say it. Android on 2026-11-24:
- * developer.android.com still showed Android 17 as "Beta" and the security
- * bulletins name no current version, while news sites reported Android 17
- * stable.
+ * for products whose own pages do not say it (an official page can lag behind
+ * a release, or name no current version at all).
  *
  * <p>
  * One report is never enough. At least two different sites must name the same
  * version, and it must be the highest stable version any fetched site names, so
  * a single wrong or premature article cannot decide the answer. Beta, preview
  * and developer releases are not stable releases.
+ * (D-49)
  */
 public final class IndependentReports {
 
 	/** Established tech-news and reference sites (registrable domains). */
-	public static final Set<String> TRUSTED_DOMAINS = Set.of("androidauthority.com", "androidcentral.com", "androidpolice.com", "9to5google.com", "9to5mac.com", "theverge.com", "arstechnica.com",
-			"engadget.com", "howtogeek.com", "xda-developers.com", "cnet.com", "zdnet.com", "macrumors.com", "tomshardware.com", "bleepingcomputer.com", "wikipedia.org");
+	public static final Set<String> TRUSTED_DOMAINS = TrustedSources.list(TrustedSources.TECH_NEWS);
 
 	public record Finding(String version, List<String> urls) {
 		public Finding {
@@ -39,9 +38,7 @@ public final class IndependentReports {
 	private static final String VERSION = "v?(\\d+(?:\\.\\d+){0,3})\\b(?![.\\d])";
 	private static final Pattern NOT_STABLE_AFTER = Pattern.compile("(?i)^.{0,40}?\\b(?:beta|preview|developer|dev\\s+build|canary|release\\s+candidate|rc\\d*|qpr|insider)\\b");
 	/*
-	 * "hit", "ahead of", "before", ...: a release still to come. 2026-11-25: an Android
-	 * Authority beta article ("Google scrambles to get things ready to hit stable Android
-	 * 17", June 1, before the release) was counted as confirming stable Android 17.
+	 * "hit", "ahead of", "before", ...: a release still to come. (D-50)
 	 */
 	private static final Pattern NOT_STABLE_BEFORE = Pattern.compile(
 			"(?i)\\b(?:beta|preview|developer|upcoming|future|next|rumou?red|leaked|hit|hits|hitting|reach|reaches|reaching|ready|ahead\\s+of|before|until|awaiting|expected|expecting|coming|toward|towards|prepares?|preparing)\\W{1,3}(?:\\w+\\W+){0,2}$");
@@ -49,9 +46,7 @@ public final class IndependentReports {
 	private static final Pattern PRE_RELEASE_TITLE = Pattern
 			.compile("(?im)^Title:.*\\b(?:beta|preview|canary|qpr\\d*|release\\s+candidate|rc\\d+|developer\\s+build|coming\\s+soon|what\\s+to\\s+expect|rumou?rs?|leaks?)\\b");
 	/*
-	 * 2026-11-28: Android Authority's "Android 17 release date: The next major update
-	 * is coming soon!" (February 2026, about Beta 1) was counted as confirming stable
-	 * Android 17 from "here's when the stable Android 17 release will arrive".
+	 * Text saying a release will come later does not confirm that release as stable. (D-51)
 	 */
 	private static final Pattern FUTURE_AFTER = Pattern.compile("(?i)^\\W{0,3}(?:(?:release|update|build|version)\\s+)?(?:will|would|should|is\\s+(?:expected|due|coming|scheduled|set))\\b");
 	private static final Pattern WHEN_BEFORE = Pattern.compile("(?i)\\bwhen\\b\\W+(?:\\w+\\W+){0,3}$");
@@ -81,10 +76,7 @@ public final class IndependentReports {
 				// "the stable Android 17 update"
 				Pattern.compile("(?i)\\bstable\\s+(?:" + product + ")\\s+" + VERSION));
 		/*
-		 * On Wikipedia only the infobox's "Latest release" field counts. Its article text
-		 * and reference list quote old headlines: "Android 4.1.2 rolling out for Nexus 7"
-		 * (2012), cited on "Android version history", was read as the current release on
-		 * 2026-11-25.
+		 * On Wikipedia only the infobox's "Latest release" field counts. (D-52)
 		 */
 		if ("wikipedia.org".equals(VersionProfiles.registrableDomain(url))) {
 			return wikipediaLatestRelease(subject, url, pageText).map(InfoboxRelease::version);
@@ -169,13 +161,10 @@ public final class IndependentReports {
 	}
 
 	/**
-	 * The "Latest release" line of a Wikipedia article's infobox, as the app's text
-	 * extraction renders it: "Latest release Android 17 / June 16, 2026 ; 5 months
-	 * ago" (captured 2026-11-25 from en.wikipedia.org/wiki/Android_(operating_system)).
-	 * The prose on that page ("The latest version, released on June 16, 2026, is
-	 * Android 17") matched none of the news patterns, so Wikipedia never counted as
-	 * a source before. Only wikipedia.org, only the "Latest release" field (not
-	 * "Latest preview"), and only when the product name is in it.
+	 * The prose on that page ("The latest version, released on June 16, 2026, is Android 17")
+	 * matched none of the news patterns, so Wikipedia never counted as a source before. Only
+	 * wikipedia.org, only the "Latest release" field (not "Latest preview"), and only when the
+	 * product name is in it. (D-53)
 	 */
 	public static Optional<InfoboxRelease> wikipediaLatestRelease(VersionSubject subject, String url, String pageText) {
 		if (url == null || pageText == null || !"wikipedia.org".equals(VersionProfiles.registrableDomain(url))) {

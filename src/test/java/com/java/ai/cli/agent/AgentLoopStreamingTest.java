@@ -1,5 +1,7 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,7 +33,7 @@ class AgentLoopStreamingTest {
 			}
 
 			@Override
-			public ModelResponse stream(List<Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools, ModelStreamHandler handler) {
+			public ModelResponse stream(List<Message> messages, List<com.java.ai.cli.model.ToolDefinition> tools, ModelStreamHandler handler) {
 				handler.onText("hel");
 				handler.onText("lo");
 				ModelResponse response = new ModelResponse("hello");
@@ -70,12 +72,12 @@ class AgentLoopStreamingTest {
 			}
 
 			@Override
-			public ModelResponse chat(List<Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools) {
+			public ModelResponse chat(List<Message> messages, List<com.java.ai.cli.model.ToolDefinition> tools) {
 				return new ModelResponse("done");
 			}
 
 			@Override
-			public ModelResponse stream(List<Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools, ModelStreamHandler handler) {
+			public ModelResponse stream(List<Message> messages, List<com.java.ai.cli.model.ToolDefinition> tools, ModelStreamHandler handler) {
 				handler.onToolCall(call);
 				return new ModelResponse("", List.of(call));
 			}

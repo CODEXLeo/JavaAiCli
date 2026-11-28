@@ -1,5 +1,7 @@
 package com.java.ai.cli.tool;
 
+import com.java.ai.cli.model.ToolResult;
+
 import com.java.ai.cli.model.ToolCall;
 
 public interface Tool {

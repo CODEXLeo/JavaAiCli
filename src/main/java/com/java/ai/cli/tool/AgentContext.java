@@ -1,4 +1,4 @@
-package com.java.ai.cli.agent;
+package com.java.ai.cli.tool;
 
 import java.util.LinkedHashSet;
 import java.util.Objects;

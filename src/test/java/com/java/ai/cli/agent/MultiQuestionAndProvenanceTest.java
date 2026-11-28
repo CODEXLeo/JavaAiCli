@@ -1,5 +1,9 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.answer.SourceCitations;
+import com.java.ai.cli.agent.question.QuestionClassifier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,7 +18,7 @@ import com.java.ai.cli.model.Message;
 import com.java.ai.cli.model.ModelInfo;
 import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.security.PrivacyFilter;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
 
 /** Findings from the 2026-11-24 evening run. */
@@ -52,7 +56,7 @@ class MultiQuestionAndProvenanceTest {
 		// app's own answer format with invented versions and invented source links.
 		String invented = "Spring Boot 3.0.4 is the latest current release.\nSource: https://spring.io/projects/spring-boot\n\n"
 				+ "Rust 1.64 is the latest current release, released on October 15, 2023.\nSource: https://blog.rust-lang.org/2023/10/15/Rust-1.64";
-		assertTrue(AgentLoop.hasFabricatedProvenance(invented));
+		assertTrue(SourceCitations.hasFabricatedProvenance(invented));
 		ChatModel model = new ChatModel() {
 			@Override
 			public ModelResponse chat(List<Message> messages) {
@@ -78,22 +82,22 @@ class MultiQuestionAndProvenanceTest {
 	@Test
 	void questionsAboutADateAfterTheTrainingPeriodNeedResearch() {
 		// 2026-11-25: answered three times from 2023 memory ("13.05 billion km") with no search.
-		assertTrue(AgentLoop.isCurrentEventQuestion("How far away is Voyager 1 from Earth on November 18 2026"));
-		assertTrue(AgentLoop.isCurrentEventQuestion("How far away is Voyager 1 from Earth on November 18 2026? check again"));
-		assertTrue(AgentLoop.isCurrentEventQuestion("What was the exchange rate on 18 Nov 2026?"));
-		assertTrue(AgentLoop.isCurrentEventQuestion("Who led the race as of March 2027?"));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion("How far away is Voyager 1 from Earth on November 18 2026"));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion("How far away is Voyager 1 from Earth on November 18 2026? check again"));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion("What was the exchange rate on 18 Nov 2026?"));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion("Who led the race as of March 2027?"));
 		// 2026-11-25 17:46: a noun phrase, no question word, answered from memory.
-		assertTrue(AgentLoop.isCurrentEventQuestion("Voyager 1 distance on November 19 2026"));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion("Voyager 1 distance on November 19 2026"));
 		// Old dates, writing tasks, and undated questions are left alone.
-		assertFalse(AgentLoop.isCurrentEventQuestion("What happened on July 4 1776?"));
-		assertFalse(AgentLoop.isCurrentEventQuestion("Write a birthday message for my friend on December 5 2026"));
-		assertFalse(AgentLoop.isCurrentEventQuestion("India independence day"));
+		assertFalse(QuestionClassifier.isCurrentEventQuestion("What happened on July 4 1776?"));
+		assertFalse(QuestionClassifier.isCurrentEventQuestion("Write a birthday message for my friend on December 5 2026"));
+		assertFalse(QuestionClassifier.isCurrentEventQuestion("India independence day"));
 	}
 
 	@Test
 	void anInventedSourceLineWithTextBeforeTheUrlIsDetected() {
 		// 2026-11-25: "Source: NASA, Voyager 1 Spacecraft (https://www.nasa.gov/voyager)", with no tool call.
-		assertTrue(AgentLoop.hasFabricatedProvenance("Voyager 1 is about 13.7 billion miles from Earth.\nSource: NASA, Voyager 1 Spacecraft (https://www.nasa.gov/voyager)"));
-		assertFalse(AgentLoop.hasFabricatedProvenance("Voyager 1 was launched in 1977."));
+		assertTrue(SourceCitations.hasFabricatedProvenance("Voyager 1 is about 13.7 billion miles from Earth.\nSource: NASA, Voyager 1 Spacecraft (https://www.nasa.gov/voyager)"));
+		assertFalse(SourceCitations.hasFabricatedProvenance("Voyager 1 was launched in 1977."));
 	}
 }

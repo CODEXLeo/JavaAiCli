@@ -10,7 +10,7 @@ import com.java.ai.cli.model.ModelInfo;
 import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ModelStreamHandler;
 import com.java.ai.cli.security.SecretManager;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 
 public final class OllamaCloudModel implements ChatModel {
 

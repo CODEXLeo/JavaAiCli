@@ -1,4 +1,4 @@
-package com.java.ai.cli.config;
+package com.java.ai.cli.security;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

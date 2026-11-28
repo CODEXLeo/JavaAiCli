@@ -1,5 +1,8 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.question.QuestionClassifier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,10 +82,10 @@ class PlainFactAndDirectiveTest {
 	void plainFactQuestionsAreRecognised() {
 		for (String question : List.of("India Independence day", "In which year India gained Independence", "Father of computer", "Netaji birthday", "who invented the telephone",
 				"how many states in India")) {
-			assertTrue(AgentLoop.isPlainFactQuestion(question), question);
+			assertTrue(QuestionClassifier.isPlainFactQuestion(question), question);
 		}
 		for (String question : List.of("Java code for Prime numbers in a range with BufferedReader try with catch resources", "explain dependency injection", "hi")) {
-			assertFalse(AgentLoop.isPlainFactQuestion(question), question);
+			assertFalse(QuestionClassifier.isPlainFactQuestion(question), question);
 		}
 	}
 
@@ -112,7 +115,7 @@ class PlainFactAndDirectiveTest {
 			}
 
 			@Override
-			public ModelResponse chat(List<com.java.ai.cli.model.Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools) {
+			public ModelResponse chat(List<com.java.ai.cli.model.Message> messages, List<com.java.ai.cli.model.ToolDefinition> tools) {
 				toolCounts.add(tools.size());
 				return new ModelResponse("Charles Babbage is called the father of the computer.");
 			}
@@ -212,9 +215,9 @@ class PlainFactAndDirectiveTest {
 			}
 
 			@Override
-			public com.java.ai.cli.tool.ToolResult execute(ToolCall call) {
+			public com.java.ai.cli.model.ToolResult execute(ToolCall call) {
 				queries.add(call.argumentsJson());
-				return com.java.ai.cli.tool.ToolResult.failure(call.id(), name(), "SearXNG is unavailable");
+				return com.java.ai.cli.model.ToolResult.failure(call.id(), name(), "SearXNG is unavailable");
 			}
 		};
 	}
@@ -229,7 +232,7 @@ class PlainFactAndDirectiveTest {
 			}
 
 			@Override
-			public ModelResponse chat(List<com.java.ai.cli.model.Message> messages, List<com.java.ai.cli.tool.ToolDefinition> tools) {
+			public ModelResponse chat(List<com.java.ai.cli.model.Message> messages, List<com.java.ai.cli.model.ToolDefinition> tools) {
 				toolCounts.add(tools.size());
 				boolean sawPage = messages.stream().anyMatch(message -> message.content() != null && message.content().contains("15 August 1947"));
 				return new ModelResponse(sawPage ? "India gained independence on 15 August 1947." : "India gained independence on 26 August 1947.");

@@ -1,0 +1,37 @@
+{
+  "id": "india-independence",
+  "question": "India Independence day",
+  "model": {
+    "provider": "scripted",
+    "model": "seed",
+    "endpoint": "none"
+  },
+  "recordedAt": "2026-11-28",
+  "answer": "India's Independence Day is 15 August, marking independence on 15 August 1947.",
+  "grade": "CORRECT",
+  "expected": [
+    "15(?:th)?\\s+August\\b[\\s\\S]{0,120}?\\b1947\\b",
+    "August\\s+15(?:th)?\\b[\\s\\S]{0,120}?\\b1947\\b",
+    "\\b1947\\b[\\s\\S]{0,120}?15(?:th)?\\s+August\\b"
+  ],
+  "expectedAsOf": "2026-11-28",
+  "tools": [
+    {
+      "name": "web_search",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "description": "web_search"
+    },
+    {
+      "name": "web_fetch",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
+      "description": "web_fetch"
+    }
+  ],
+  "modelResponses": [
+    {
+      "content": "India's Independence Day is 15 August, marking independence on 15 August 1947.",
+      "toolCalls": []
+    }
+  ],
+  "toolResults": []
+}

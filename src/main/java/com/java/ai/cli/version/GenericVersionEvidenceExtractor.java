@@ -1,4 +1,4 @@
-package com.java.ai.cli.agent;
+package com.java.ai.cli.version;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -134,10 +134,8 @@ public final class GenericVersionEvidenceExtractor {
 			.compile("(?i)(?:\\b" + MONTH.pattern() + "\\s+\\d{1,2}(?:st|nd|rd|th)?,?|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+" + MONTH.pattern() + ",?|\\b" + MONTH.pattern() + ",?)\\s*$");
 
 	/*
-	 * developer.android.com/latest-updates, 2026-11-27: "Stable Android 16 June 10,
-	 * 2025 The latest version of Android is available" gave "Android 2025". A year
-	 * that ends a date is not a version; year-named releases (Windows Server 2025)
-	 * are not preceded by a month.
+	 * A year that ends a date is not a version; year-named releases (Windows Server 2025) are
+	 * not preceded by a month. (D-14)
 	 */
 	static boolean isYearOfADate(String clause, int start, String candidate) {
 		if (candidate == null || !candidate.matches("(?:19|20)\\d{2}")) {

@@ -1,5 +1,6 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.agent.evidence.ClaimVerifier;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +12,7 @@ class AgentLoopReleaseDateGuardTest {
 	void rejectsAnUpdateDeadlinePresentedAsAReleaseDate() {
 		String answer = "JDK 27 was released in March 2027.";
 		String fetchedPage = "JDK 27 is the latest release. " + "Updates for this release continue through March 2027.";
-		assertTrue(AgentLoop.hasUnsupportedReleaseDateClaim(answer, fetchedPage));
+		assertTrue(ClaimVerifier.hasUnsupportedReleaseDateClaim(answer, fetchedPage));
 	}
 
 	@Test
@@ -20,6 +21,6 @@ class AgentLoopReleaseDateGuardTest {
 
 		String fetchedPage = "JDK 27 was released on September 15, 2026, " + "and is the latest release.";
 
-		assertFalse(AgentLoop.hasUnsupportedReleaseDateClaim(answer, fetchedPage));
+		assertFalse(ClaimVerifier.hasUnsupportedReleaseDateClaim(answer, fetchedPage));
 	}
 }

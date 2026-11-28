@@ -24,7 +24,7 @@ import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ModelStreamHandler;
 import com.java.ai.cli.model.StreamingToolCallAccumulator;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 
 final class OllamaModelSupport {
 

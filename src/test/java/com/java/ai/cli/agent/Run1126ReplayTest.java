@@ -1,5 +1,8 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.query.ResearchQueries;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -76,7 +79,7 @@ class Run1126ReplayTest {
 
 	@Test
 	void birthDateRecoveryQuerySearchesWikipedia() {
-		assertEquals("site:en.wikipedia.org Netaji born", AgentLoop.birthDateRecoveryQuery("Netaji birthday. search web"));
+		assertEquals("site:en.wikipedia.org Netaji born", ResearchQueries.birthDateRecoveryQuery("Netaji birthday. search web"));
 	}
 
 	/*

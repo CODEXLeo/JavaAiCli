@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and replay evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # The tests run offline: no API keys, no model, no network beyond Maven Central.
+      - name: Unit, replay and architecture tests
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp test
+
+      # The evaluation question set against the recorded cassettes. Fails on any
+      # wrong answer, and keeps the report as a build artifact.
+      - name: Evaluation (offline replay)
+        run: |
+          ./mvnw -B -ntp -q compile exec:java \
+            -Dexec.mainClass=com.java.ai.cli.eval.EvalMain \
+            -Dexec.args="--replay src/test/resources/eval-cassettes --out target/eval/replay-report.md --fail-on-wrong"
+          cat target/eval/replay-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the evaluation report and test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: reports
+          path: |
+            target/eval/
+            target/surefire-reports/
+          if-no-files-found: ignore

@@ -1,5 +1,7 @@
 package com.java.ai.cli.config;
 
+import com.java.ai.cli.security.SecretConfig;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 

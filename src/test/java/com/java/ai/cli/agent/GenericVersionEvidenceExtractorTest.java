@@ -1,5 +1,7 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.version.GenericVersionEvidenceExtractor;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 

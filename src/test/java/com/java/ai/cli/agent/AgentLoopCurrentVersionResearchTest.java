@@ -1,5 +1,7 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,9 +22,9 @@ import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 /**
  * Regression tests for deterministic research enforcement. These tests
@@ -304,7 +306,7 @@ class AgentLoopCurrentVersionResearchTest {
 		AgentLoop loop = new AgentLoop(model, registry, new SystemPromptManager(new AgentConfig("prompts/system-prompt.txt")), AgentContext.allowAllTools(), new PrivacyFilter(), 6);
 		List<Message> history = new ArrayList<>(List.of(Message.user("Deep search web for latest Java version as of today")));
 		ModelResponse response = loop.run(history);
-		assertTrue(response.content().contains("Oracle's official downloads page identifies JDK 27 as the latest release and JDK 25 as the latest LTS release."));
+		assertTrue(response.content().startsWith("JDK 27 is the latest current release") && response.content().contains("The latest LTS release is JDK 25."), response.content());
 		assertTrue(response.content().contains(JAVA_DOC_URL), "The application should append the successfully fetched source URL.");
 		/*
 		 * Changed 2026-11-24. The application searches and fetches by itself after the

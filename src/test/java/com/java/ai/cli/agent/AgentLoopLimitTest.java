@@ -1,6 +1,8 @@
 
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,9 +19,9 @@ import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 class AgentLoopLimitTest {
 

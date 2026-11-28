@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.java.ai.cli.json.JsonParser;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 
 class OllamaTextToolCallParserTest {
 

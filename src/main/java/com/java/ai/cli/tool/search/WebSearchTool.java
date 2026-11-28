@@ -16,7 +16,7 @@ import com.java.ai.cli.search.SearchRequest;
 import com.java.ai.cli.search.SearchResponse;
 import com.java.ai.cli.search.SearchResult;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 public final class WebSearchTool implements Tool {
 

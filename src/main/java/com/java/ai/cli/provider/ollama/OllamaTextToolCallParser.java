@@ -11,7 +11,7 @@ import java.util.UUID;
 
 import com.java.ai.cli.json.JsonParser;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 
 /**
  * Fallback parser for models that emit tool requests as assistant-text JSON

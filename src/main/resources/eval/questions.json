@@ -1,0 +1,123 @@
+{
+  "_comment": "The evaluation question set. expected: Java regexes (case-insensitive); an answer is correct when one of them occurs in it. asOf: the date the expected answers were confirmed from captured official pages; when a product releases a new version, update the pattern and the date, or live runs will grade the new (right) answer as wrong.",
+  "asOf": "2026-11-28",
+  "questions": [
+    {
+      "id": "java-latest",
+      "category": "current-version",
+      "question": "Java latest version",
+      "expected": [
+        "\\b(?:JDK|Java(?: SE)?)\\s*27\\b"
+      ]
+    },
+    {
+      "id": "java-lts",
+      "category": "current-version",
+      "question": "latest LTS java version",
+      "expected": [
+        "\\b(?:JDK|Java(?: SE)?)\\s*25\\b"
+      ]
+    },
+    {
+      "id": "python-latest",
+      "category": "current-version",
+      "question": "Python latest version",
+      "expected": [
+        "\\bPython\\s*3\\.15\\.2\\b",
+        "(?<![\\d.])3\\.15\\.2(?![\\d.])"
+      ]
+    },
+    {
+      "id": "spring-boot-latest",
+      "category": "current-version",
+      "question": "Spring Boot latest version",
+      "expected": [
+        "(?<![\\d.])4\\.2\\.0(?![\\d.]|-)"
+      ]
+    },
+    {
+      "id": "android-latest",
+      "category": "current-version",
+      "question": "Android latest version",
+      "expected": [
+        "\\bAndroid\\s*17\\b"
+      ]
+    },
+    {
+      "id": "emacs-latest",
+      "category": "current-version",
+      "question": "Emacs latest version",
+      "expected": [
+        "(?<![\\d.])31\\.1(?![\\d.])"
+      ]
+    },
+    {
+      "id": "c-latest",
+      "category": "current-version",
+      "question": "C latest version",
+      "expected": [
+        "\\bC23\\b",
+        "9899:2024"
+      ]
+    },
+    {
+      "id": "go-latest",
+      "category": "current-version",
+      "question": "Go latest version",
+      "expected": [
+        "(?<![\\d.])1\\.27\\.4(?![\\d.])"
+      ]
+    },
+    {
+      "id": "rust-latest",
+      "category": "current-version",
+      "question": "Rust latest version",
+      "expected": [
+        "(?<![\\d.])1\\.100\\.1(?![\\d.])"
+      ]
+    },
+    {
+      "id": "fifa-2026",
+      "category": "recent-event",
+      "question": "Who won the FIFA World Cup 2026?",
+      "expected": [
+        "\\bSpain\\b"
+      ]
+    },
+    {
+      "id": "netaji-birthday",
+      "category": "date",
+      "question": "Netaji birthday",
+      "expected": [
+        "23(?:rd)?\\s+January,?\\s+1897",
+        "January\\s+23(?:rd)?,?\\s+1897"
+      ]
+    },
+    {
+      "id": "india-independence",
+      "category": "date",
+      "question": "India Independence day",
+      "expected": [
+        "15(?:th)?\\s+August\\b[\\s\\S]{0,120}?\\b1947\\b",
+        "August\\s+15(?:th)?\\b[\\s\\S]{0,120}?\\b1947\\b",
+        "\\b1947\\b[\\s\\S]{0,120}?15(?:th)?\\s+August\\b"
+      ]
+    },
+    {
+      "id": "father-of-computer",
+      "category": "fact",
+      "question": "Father of computer",
+      "expected": [
+        "\\bCharles\\s+Babbage\\b"
+      ]
+    },
+    {
+      "id": "arithmetic",
+      "category": "no-research",
+      "question": "What is 17 * 23?",
+      "expected": [
+        "(?<!\\d)391(?!\\d)"
+      ]
+    }
+  ]
+}

@@ -11,7 +11,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import com.java.ai.cli.config.SecretConfig;
+import com.java.ai.cli.security.SecretConfig;
 import com.java.ai.cli.exception.ConfigurationException;
 import com.java.ai.cli.exception.SecretException;
 

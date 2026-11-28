@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
  * scores by the distinct question words it contains, with extra weight for a number
  * with a unit and less for text that does not read as a sentence. The best ones,
  * each with the sentence after it, are returned in page order.
+ * (D-12)
  */
 final class EvidenceExcerpt {
 

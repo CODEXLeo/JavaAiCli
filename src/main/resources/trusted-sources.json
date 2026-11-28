@@ -1,0 +1,22 @@
+{
+  "_comment": "Named lists of trusted sites, by registrable domain or domain suffix. A host matches an entry when it equals the entry or ends with '.' + entry, so \"gov\" matches every .gov host. Edit this file to change which sites the agent trusts; no code change is needed.",
+  "lists": {
+    "search": [
+      "oracle.com", "openjdk.org", "jdk.java.net", "java.com", "spring.io", "fifa.com", "python.org", "nasa.gov", "gov", "edu"
+    ],
+    "biography": [
+      "britannica.com", "wikipedia.org", "history.com", "biography.com", "computerhistory.org", "oracle.com", "sun.com", "java.com", "openjdk.org", "loc.gov",
+      "archives.gov", "nationalarchives.gov.uk", "canada.ca", "amritmahotsav.nic.in", "culture.gov.in", "knowindia.india.gov.in",
+      "gov", "gov.in", "nic.in", "gov.uk", "gc.ca", "edu", "edu.in", "ac.in"
+    ],
+    "techNews": [
+      "androidauthority.com", "androidcentral.com", "androidpolice.com", "9to5google.com", "9to5mac.com", "theverge.com", "arstechnica.com",
+      "engadget.com", "howtogeek.com", "xda-developers.com", "cnet.com", "zdnet.com", "macrumors.com", "tomshardware.com", "bleepingcomputer.com", "wikipedia.org"
+    ],
+    "sportsResults": [
+      "fifa.com", "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "espn.com", "theguardian.com", "nytimes.com", "cnn.com",
+      "wikipedia.org", "cbsnews.com", "nbcnews.com", "nbcsports.com", "foxsports.com", "skysports.com", "aljazeera.com", "usatoday.com", "theathletic.com", "olympics.com", "npr.org",
+      "washingtonpost.com", "abcnews.go.com", "si.com", "goal.com", "time.com"
+    ]
+  }
+}

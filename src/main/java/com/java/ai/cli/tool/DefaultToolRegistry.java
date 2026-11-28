@@ -20,7 +20,7 @@ public final class DefaultToolRegistry {
 
 	public static ToolRegistry create(Configuration configuration) {
 		Objects.requireNonNull(configuration, "configuration must not be null");
-		SearchManager searchManager = new SearchManager(configuration.search(), new com.java.ai.cli.security.SecretManager(configuration));
+		SearchManager searchManager = new SearchManager(configuration.search(), new com.java.ai.cli.security.SecretManager(configuration.secret()));
 		WebClient webClient = new WebClient(configuration.webFetch());
 		return create(searchManager, webClient, configuration);
 	}

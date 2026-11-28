@@ -43,17 +43,77 @@ import java.util.regex.Pattern;
  * @param releaseCadenceMonths usual months between major releases (Android: 12);
  *                           an answer resting on an older release date says a
  *                           newer one may exist. Null: no such note
- * @param officialQuery      search that finds the product's official release
+ * @param officialQueries    searches that find the product's official release
  *                           page when general searches do not ("site:gnu.org/
- *                           software/emacs Emacs"); null when none is needed
+ *                           software/emacs Emacs"), tried in order; empty when
+ *                           none is needed
+ * @param statements         sentences an official page uses to name the current
+ *                           release ("JDK 27 is the current feature release");
+ *                           group 1 is the version. Tried before the structural
+ *                           rules, on official, unscoped pages only
+ * @param ltsStatement       how an official page names the latest long-term
+ *                           support release (group 1); null when the product has
+ *                           no LTS line
+ * @param answerName         the name answers use with a version ("JDK" for Java);
+ *                           the display name when null
+ * @param discoveryQueries   searches that find the product's release pages, tried
+ *                           in order when an earlier search found no evidence;
+ *                           empty to use the generic discovery searches
+ * @param resultScores       ranking adjustments for this product's search
+ *                           results (prefer release pages, demote archives)
+ * @param fetchScores        adjustments to the order in which this product's
+ *                           result URLs are fetched (url conditions only)
+ * @param scopedFetchWeight  extra fetch-order adjustment for a page about one
+ *                           release line only (negative: fetch overviews first)
  */
 public record VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
 		List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns, String wikipediaArticle,
-		Integer releaseCadenceMonths, String officialQuery) {
+		Integer releaseCadenceMonths, List<String> officialQueries, List<Statement> statements, Pattern ltsStatement, String answerName, List<String> discoveryQueries,
+		List<ResultScore> resultScores, List<ResultScore> fetchScores, int scopedFetchWeight) {
+
+	/** An official sentence naming the current release; group 1 of {@code pattern} is the version. */
+	public record Statement(Pattern pattern, String label) {
+	}
+
+	/**
+	 * A ranking adjustment for a search result. It applies when every given
+	 * condition holds: {@code url} occurs in the lower-cased URL, {@code text} occurs
+	 * in the normalized title or snippet, {@code title} matches the normalized title.
+	 */
+	public record ResultScore(String url, String text, Pattern title, double weight) {
+
+		public boolean matches(String lowerUrl, String normalizedTitle, String normalizedSnippet) {
+			return (url == null || lowerUrl.contains(url)) && (text == null || normalizedTitle.contains(text) || normalizedSnippet.contains(text))
+					&& (title == null || title.matcher(normalizedTitle).find());
+		}
+	}
+
+	/** The first official search, or null when the profile names none. */
+	public String officialQuery() {
+		return officialQueries.isEmpty() ? null : officialQueries.getFirst();
+	}
+
+	/** The official search for a 1-based search number (the last one repeats). */
+	public String officialQuery(int searchNumber) {
+		return officialQueries.isEmpty() ? null : officialQueries.get(Math.min(Math.max(searchNumber, 1), officialQueries.size()) - 1);
+	}
+
+	/** The fetch-order adjustment for a result URL. */
+	public double fetchScore(String url) {
+		String lower = Objects.requireNonNullElse(url, "").toLowerCase(java.util.Locale.ROOT);
+		double score = fetchScores.stream().filter(rule -> rule.matches(lower, "", "")).mapToDouble(ResultScore::weight).sum();
+		return isVersionScoped(url) ? score + scopedFetchWeight : score;
+	}
+
+	/** The sum of the weights of the adjustments that apply to a result. */
+	public double resultScore(String lowerUrl, String normalizedTitle, String normalizedSnippet) {
+		return resultScores.stream().filter(rule -> rule.matches(lowerUrl, normalizedTitle, normalizedSnippet)).mapToDouble(ResultScore::weight).sum();
+	}
 
 	public VersionProfile(String id, String displayName, Pattern subjectPattern, Set<String> extraSubjectWords, Pattern answerVersion, String evidenceProduct, List<String> versionSources,
 			List<String> docsHosts, List<String> releaseUrlHints, List<String> rejectUrlHints, List<Pattern> scopedUrlPatterns) {
-		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null, null, null);
+		this(id, displayName, subjectPattern, extraSubjectWords, answerVersion, evidenceProduct, versionSources, docsHosts, releaseUrlHints, rejectUrlHints, scopedUrlPatterns, null, null, List.of(),
+				List.of(), null, null, List.of(), List.of(), List.of(), 0);
 	}
 
 	/** https://en.wikipedia.org/wiki/Android_(operating_system), or null when no article is named. */
@@ -71,6 +131,17 @@ public record VersionProfile(String id, String displayName, Pattern subjectPatte
 		releaseUrlHints = List.copyOf(Objects.requireNonNullElse(releaseUrlHints, List.of()));
 		rejectUrlHints = List.copyOf(Objects.requireNonNullElse(rejectUrlHints, List.of()));
 		scopedUrlPatterns = List.copyOf(Objects.requireNonNullElse(scopedUrlPatterns, List.of()));
+		statements = List.copyOf(Objects.requireNonNullElse(statements, List.of()));
+		officialQueries = List.copyOf(Objects.requireNonNullElse(officialQueries, List.of()));
+		fetchScores = List.copyOf(Objects.requireNonNullElse(fetchScores, List.of()));
+		resultScores = List.copyOf(Objects.requireNonNullElse(resultScores, List.of()));
+		discoveryQueries = List.copyOf(Objects.requireNonNullElse(discoveryQueries, List.of()));
+		answerName = answerName == null || answerName.isBlank() ? displayName : answerName;
+	}
+
+	/** The discovery search for a 1-based stage, or null when the profile names none. */
+	public String discoveryQuery(int stage) {
+		return discoveryQueries.isEmpty() ? null : discoveryQueries.get(Math.min(Math.max(stage, 1), discoveryQueries.size()) - 1);
 	}
 
 	public boolean is(String profileId) {

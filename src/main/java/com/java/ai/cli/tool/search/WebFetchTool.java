@@ -7,7 +7,7 @@ import com.java.ai.cli.config.Configuration;
 import com.java.ai.cli.json.JsonParser;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.web.WebClient;
 import com.java.ai.cli.web.WebFetchResult;
 
@@ -16,10 +16,8 @@ public final class WebFetchTool implements Tool {
 	private static final String NAME = "web_fetch";
 
 	/*
-	 * Emacs, 2026-11-27: gnu.org/software/emacs/history.html was fetched at 21:13:27
-	 * for "Emacs latest version" and again 25 seconds later for "... release date";
-	 * gnu.org answered HTTP 429 to the second fetch and its retry. A page fetched in
-	 * the last few minutes is reused instead of asking the server again.
+	 * A page fetched in the last few minutes is reused instead of asking the server again.
+	 * (D-47)
 	 */
 	static final long RECENT_PAGE_MILLIS = 10 * 60 * 1000L;
 	private static final int RECENT_PAGE_LIMIT = 32;
@@ -143,9 +141,7 @@ public final class WebFetchTool implements Tool {
 	private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("\\bHTTP (429|503)\\b");
 
 	/*
-	 * gnu.org, 2026-11-28 09:55: HTTP 429 to all three Emacs pages, before this
-	 * session had fetched any of them. The search API had read history.html for its
-	 * results; that copy is used, and the output says so.
+	 * When the server refuses a fetch (HTTP 429/503) and the search API already extracted the page for its results, use that extracted copy and say so in the output. (D-48)
 	 */
 	public static String extractedCopyWhenRefused(String url, String error) {
 		java.util.regex.Matcher refused = REFUSED.matcher(Objects.requireNonNullElse(error, ""));

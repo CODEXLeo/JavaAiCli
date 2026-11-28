@@ -1,0 +1,35 @@
+{
+  "id": "arithmetic",
+  "question": "What is 17 * 23?",
+  "model": {
+    "provider": "scripted",
+    "model": "seed",
+    "endpoint": "none"
+  },
+  "recordedAt": "2026-11-28",
+  "answer": "17 * 23 = 391.",
+  "grade": "CORRECT",
+  "expected": [
+    "(?<!\\d)391(?!\\d)"
+  ],
+  "expectedAsOf": "2026-11-28",
+  "tools": [
+    {
+      "name": "web_search",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "description": "web_search"
+    },
+    {
+      "name": "web_fetch",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
+      "description": "web_fetch"
+    }
+  ],
+  "modelResponses": [
+    {
+      "content": "17 * 23 = 391.",
+      "toolCalls": []
+    }
+  ],
+  "toolResults": []
+}

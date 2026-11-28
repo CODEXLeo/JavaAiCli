@@ -1,5 +1,14 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.agent.question.QuestionClassifier;
+
+import com.java.ai.cli.version.GenericVersionEvidenceExtractor;
+
+import com.java.ai.cli.source.TrustedSources;
+
+
+import com.java.ai.cli.agent.answer.SourceCitations;
+import com.java.ai.cli.agent.evidence.FetchedPages;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -33,7 +42,6 @@ import com.java.ai.cli.version.VersionSubject;
  */
 public final class ResearchAnswerGuard {
 
-	private static final Pattern BIRTH_QUESTION = Pattern.compile("(?is)\\b(?:birthday|birth\\s+date|date\\s+of\\s+birth|" + "when\\s+(?:was|were|is)\\b.{0,100}\\b(?:born|birthday|birth))\\b");
 	private static final Pattern CURRENT_VERSION_QUESTION = Pattern.compile(
 			"(?is)(?=.*\\b(?:latest|current|newest|most\\s+recent|" + "as\\s+of\\s+(?:today|now)|stable)\\b)" + "(?=.*\\b(?:version|release|edition|build|revision|" + "operating\\s+system|os)\\b).*");
 	private static final Pattern HTTP_SUCCESS = Pattern.compile("(?im)^HTTP status:\\s*2\\d\\d\\s*$");
@@ -58,7 +66,7 @@ public final class ResearchAnswerGuard {
 	}
 
 	public static boolean isBirthDateQuestion(String question) {
-		return question != null && BIRTH_QUESTION.matcher(question).find();
+		return QuestionClassifier.isBirthDateQuestion(question);
 	}
 
 	public static boolean isCurrentVersionQuestion(String question) {
@@ -94,8 +102,7 @@ public final class ResearchAnswerGuard {
 
 		if (dates.size() > 1) {
 			/*
-			 * Name each date and its page: a follow-up ("what conflicting?") gets no tools,
-			 * and on 2026-11-25 the model invented three dates for it.
+			 * Name each conflicting date and its page: a follow-up question gets no tools, so the model must not have to recall them. (D-16)
 			 */
 			StringBuilder claims = new StringBuilder();
 			for (Map.Entry<String, String> date : dates.entrySet()) {
@@ -309,13 +316,7 @@ public final class ResearchAnswerGuard {
 			}
 
 			String host = uri.getHost().toLowerCase(Locale.ROOT);
-			Set<String> trusted = Set.of("britannica.com", "wikipedia.org", "history.com", "biography.com", "computerhistory.org", "oracle.com", "sun.com", "java.com", "openjdk.org", "loc.gov",
-					"archives.gov", "nationalarchives.gov.uk", "canada.ca", "amritmahotsav.nic.in", "culture.gov.in", "knowindia.india.gov.in");
-			if (trusted.stream().anyMatch(domain -> host.equals(domain) || host.endsWith("." + domain))) {
-				return true;
-			}
-			return host.endsWith(".gov") || host.endsWith(".gov.in") || host.endsWith(".nic.in") || host.endsWith(".gov.uk") || host.endsWith(".gc.ca") || host.endsWith(".edu") || host.endsWith(".edu.in")
-					|| host.endsWith(".ac.in");
+			return TrustedSources.hostMatches(TrustedSources.BIOGRAPHY, host);
 
 		} catch (RuntimeException exception) {
 			return false;
@@ -367,7 +368,7 @@ public final class ResearchAnswerGuard {
 		 * what the model claimed; reading it made an off-topic paragraph look like a
 		 * verified "Windows 11 2026" answer.
 		 */
-		String body = AgentLoop.stripApplicationFooter(answer);
+		String body = SourceCitations.stripApplicationFooter(answer);
 		if (LtsEvidence.isLtsQuestion(question)) {
 			return guardLtsVersion(question, answer, body, subject, history, sources);
 		}
@@ -431,7 +432,7 @@ public final class ResearchAnswerGuard {
 			}
 			Matcher url = URL.matcher(message.content());
 			if (url.find()) {
-				pages.add(Map.entry(AgentLoop.cleanSourceUrl(url.group(1).trim()), message.content()));
+				pages.add(Map.entry(FetchedPages.cleanSourceUrl(url.group(1).trim()), message.content()));
 			}
 		}
 		return com.java.ai.cli.version.IndependentReports.agreement(subject, pages)
@@ -453,7 +454,7 @@ public final class ResearchAnswerGuard {
 			}
 			Matcher url = URL.matcher(message.content());
 			if (url.find()) {
-				pages.add(Map.entry(AgentLoop.cleanSourceUrl(url.group(1).trim()), message.content()));
+				pages.add(Map.entry(FetchedPages.cleanSourceUrl(url.group(1).trim()), message.content()));
 			}
 		}
 		Optional<LtsEvidence.Finding> evidence = LtsEvidence.best(subject, pages);
@@ -574,15 +575,18 @@ public final class ResearchAnswerGuard {
 		String text = Objects.requireNonNullElse(content, "");
 		String sourceUrl = extractUrl(text);
 
-		if (profile.is("spring-boot") && isSpringBootMavenMetadataUrl(sourceUrl)) {
-			/* Maven Central's <release> field is the latest non-snapshot release. */
-			return Pattern.compile("(?is)<release>\\s*" + Pattern.quote(version) + "\\s*</release>").matcher(text).find();
-		}
-		if (profile.is("spring-boot") && AgentLoop.isSpringBootProjectPage(sourceUrl)) {
-			Matcher currentGa = AgentLoop.SPRING_CURRENT_GA.matcher(text);
-			while (currentGa.find()) {
-				if (currentGa.group(1).equals(version)) {
-					return true;
+		if (profile.isVersionSource(sourceUrl)) {
+			/*
+			 * An official sentence naming the current release (Maven Central's <release>,
+			 * Spring's "CURRENT GA", OpenJDK's "current feature release"): the claim holds
+			 * when that sentence names this version.
+			 */
+			for (VersionProfile.Statement statement : profile.statements()) {
+				Matcher stated = statement.pattern().matcher(text);
+				while (stated.find()) {
+					if (stated.group(1).equals(version)) {
+						return true;
+					}
 				}
 			}
 		}
@@ -627,16 +631,6 @@ public final class ResearchAnswerGuard {
 		return matcher.find() ? matcher.group(1).trim() : "";
 	}
 
-	private static boolean isSpringBootMavenMetadataUrl(String value) {
-		try {
-			URI uri = URI.create(Objects.requireNonNullElse(value, ""));
-			return "https".equalsIgnoreCase(uri.getScheme()) && "repo.maven.apache.org".equalsIgnoreCase(uri.getHost())
-					&& "/maven2/org/springframework/boot/spring-boot/maven-metadata.xml".equalsIgnoreCase(uri.getPath());
-
-		} catch (RuntimeException exception) {
-			return false;
-		}
-	}
 
 	private static boolean isSocialMediaUrl(String value) {
 		try {
@@ -655,7 +649,7 @@ public final class ResearchAnswerGuard {
 	}
 
 	private static String sourceSection(String answer) {
-		String marker = AgentLoop.APP_SOURCES_HEADER;
+		String marker = SourceCitations.APP_SOURCES_HEADER;
 		int index = Objects.requireNonNullElse(answer, "").indexOf(marker);
 		return index < 0 ? "" : "\n\n" + answer.substring(index).trim();
 	}

@@ -15,7 +15,7 @@ import com.java.ai.cli.config.WebCrawlerConfig;
 import com.java.ai.cli.json.JsonParser;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.web.UrlPolicy;
 import com.java.ai.cli.web.WebClient;
 import com.java.ai.cli.web.WebPage;

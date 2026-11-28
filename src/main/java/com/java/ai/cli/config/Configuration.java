@@ -1,5 +1,9 @@
 package com.java.ai.cli.config;
 
+import com.java.ai.cli.security.PrivacyConfig;
+
+import com.java.ai.cli.security.SecretConfig;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedHashMap;
@@ -50,7 +54,7 @@ public final class Configuration {
 	}
 
 	public WebFetchConfig webFetch() {
-		String contact = new com.java.ai.cli.security.SecretManager(this).find("web-fetch.contact").orElse(null);
+		String contact = new com.java.ai.cli.security.SecretManager(secret()).find("web-fetch.contact").orElse(null);
 		return new WebFetchConfig(requiredProperty("web.fetch.user-agent"), integerProperty("web.fetch.timeout-seconds"), integerProperty("web.fetch.max-response-bytes"),
 				integerProperty("web.fetch.max-extracted-characters"), integerProperty("web.fetch.max-redirects"), contact);
 	}

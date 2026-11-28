@@ -1,5 +1,12 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.evidence.ClaimVerifier;
+import com.java.ai.cli.agent.answer.EventResults;
+import com.java.ai.cli.agent.answer.SourceCitations;
+import com.java.ai.cli.agent.evidence.SourceRanking;
+import com.java.ai.cli.agent.question.QuestionClassifier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -23,9 +30,9 @@ import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 /**
  * Reproduces the failures observed with ollama-local / qwen2.5-coder:3b on
@@ -50,7 +57,7 @@ class LocalModelRegressionTest {
 		assertEquals("Latest Java", IntentTypoCorrector.correct("Lastest Java"));
 		// 2026-11-25: "winer" skipped research and the model answered from 2023 memory.
 		assertEquals("Fifa 2026 worldcup winner", IntentTypoCorrector.correct("Fifa 2026 worldcup winer"));
-		assertTrue(AgentLoop.isCurrentEventQuestion(IntentTypoCorrector.correct("Fifa 2026 worldcup winer")));
+		assertTrue(QuestionClassifier.isCurrentEventQuestion(IntentTypoCorrector.correct("Fifa 2026 worldcup winer")));
 	}
 
 	@Test
@@ -66,10 +73,10 @@ class LocalModelRegressionTest {
 
 	@Test
 	void previousAnswerFooterIsNotSentBackToTheModel() {
-		String previous = "JDK 27 is current.\n\n" + AgentLoop.APP_SOURCES_HEADER + "\n\nPages fetched and inspected (1):\n- X\n  URL: https://example.org/";
-		assertEquals("JDK 27 is current.", AgentLoop.stripApplicationFooter(previous));
-		assertTrue(AgentLoop.hasFabricatedProvenance(previous));
-		assertFalse(AgentLoop.hasFabricatedProvenance("Python 3.14 is the latest."));
+		String previous = "JDK 27 is current.\n\n" + SourceCitations.APP_SOURCES_HEADER + "\n\nPages fetched and inspected (1):\n- X\n  URL: https://example.org/";
+		assertEquals("JDK 27 is current.", SourceCitations.stripApplicationFooter(previous));
+		assertTrue(SourceCitations.hasFabricatedProvenance(previous));
+		assertFalse(SourceCitations.hasFabricatedProvenance("Python 3.14 is the latest."));
 	}
 
 	@Test
@@ -81,7 +88,7 @@ class LocalModelRegressionTest {
 			boolean hasTool = messages.stream().anyMatch(m -> m.role() == MessageRole.TOOL);
 			if (!hasTool) {
 				// What qwen2.5-coder:3b actually produced: a stale answer plus a copied footer.
-				return new ModelResponse("The latest version of Python is **Python 3.13.3**, which was released on October 30, 2023.\n\n" + AgentLoop.APP_SOURCES_HEADER
+				return new ModelResponse("The latest version of Python is **Python 3.13.3**, which was released on October 30, 2023.\n\n" + SourceCitations.APP_SOURCES_HEADER
 						+ "\n\nPages fetched and inspected (2):\n- Python 3.13.3 release notes\n  URL: https://docs.python.org/3/whatsnew/3.13.3.html");
 			}
 			return new ModelResponse("The latest Python release identified by the official Python downloads page is Python 3.15.1.");
@@ -107,16 +114,16 @@ class LocalModelRegressionTest {
 
 	@Test
 	void versionScopedJavaUrlsAreRecognized() {
-		assertTrue(AgentLoop.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/24all-relnotes.html"));
-		assertTrue(AgentLoop.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/24-0-2-relnotes.html"));
-		assertTrue(AgentLoop.isVersionScopedJavaUrl("https://jdk.java.net/24/"));
-		assertTrue(AgentLoop.isVersionScopedJavaUrl("https://docs.oracle.com/en/java/javase/24/"));
-		assertTrue(AgentLoop.isVersionScopedJavaUrl("https://openjdk.org/projects/jdk/24/"));
-		assertFalse(AgentLoop.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/jdk-relnotes-index.html"));
-		assertFalse(AgentLoop.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/downloads/"));
-		assertFalse(AgentLoop.isVersionScopedJavaUrl("https://jdk.java.net/"));
-		assertEquals(1, AgentLoop.compareVersions("27", "24.0.2"));
-		assertEquals(-1, AgentLoop.compareVersions("25.0.1", "25.0.10"));
+		assertTrue(SourceRanking.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/24all-relnotes.html"));
+		assertTrue(SourceRanking.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/24-0-2-relnotes.html"));
+		assertTrue(SourceRanking.isVersionScopedJavaUrl("https://jdk.java.net/24/"));
+		assertTrue(SourceRanking.isVersionScopedJavaUrl("https://docs.oracle.com/en/java/javase/24/"));
+		assertTrue(SourceRanking.isVersionScopedJavaUrl("https://openjdk.org/projects/jdk/24/"));
+		assertFalse(SourceRanking.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/javase/jdk-relnotes-index.html"));
+		assertFalse(SourceRanking.isVersionScopedJavaUrl("https://www.oracle.com/java/technologies/downloads/"));
+		assertFalse(SourceRanking.isVersionScopedJavaUrl("https://jdk.java.net/"));
+		assertEquals(1, ClaimVerifier.compareVersions("27", "24.0.2"));
+		assertEquals(-1, ClaimVerifier.compareVersions("25.0.1", "25.0.10"));
 	}
 
 	@Test
@@ -163,11 +170,11 @@ class LocalModelRegressionTest {
 	void extractsWinnerFromFifaBrandedTwoDigitYear() {
 		String page = "URL: https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/spain-argentina-final-report-highlights\nHTTP status: 200\nTitle: Final report\n\n"
 				+ "Spain beat Argentina 2-1 in the FIFA World Cup 26™ final at New York New Jersey Stadium to claim their second world title.";
-		assertEquals("Spain", AgentLoop.extractFifaWorldCupWinner("2026",
+		assertEquals("Spain", EventResults.extractFifaWorldCupWinner("2026",
 				"https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/spain-argentina-final-report-highlights", page));
-		assertEquals("Spain", AgentLoop.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "Spain are world champions! The FIFA World Cup 2026 final ended 2-1."));
-		assertNull(AgentLoop.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "The FIFA World Cup 2026 will be hosted by Canada, Mexico and the USA."));
-		assertNull(AgentLoop.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "Argentina won the 2022 FIFA World Cup in Qatar."));
+		assertEquals("Spain", EventResults.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "Spain are world champions! The FIFA World Cup 2026 final ended 2-1."));
+		assertNull(EventResults.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "The FIFA World Cup 2026 will be hosted by Canada, Mexico and the USA."));
+		assertNull(EventResults.extractFifaWorldCupWinner("2026", "https://www.fifa.com/x", "Argentina won the 2022 FIFA World Cup in Qatar."));
 	}
 
 	@Test

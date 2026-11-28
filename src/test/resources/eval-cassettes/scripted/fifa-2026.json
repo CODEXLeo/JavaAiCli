@@ -1,0 +1,68 @@
+{
+  "id": "fifa-2026",
+  "question": "Who won the FIFA World Cup 2026?",
+  "model": {
+    "provider": "scripted",
+    "model": "seed",
+    "endpoint": "none"
+  },
+  "recordedAt": "2026-11-28",
+  "answer": "Spain won the FIFA World Cup 2026.\n\nSources (generated from this turn's actual web-tool results)\n\nPages fetched and inspected (1):\n- Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey\n  URL: https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\n\nDistinct search results returned (1):\n1 also listed above as fetched page(s)",
+  "grade": "CORRECT",
+  "expected": [
+    "\\bSpain\\b"
+  ],
+  "expectedAsOf": "2026-11-28",
+  "tools": [
+    {
+      "name": "web_search",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "description": "web_search"
+    },
+    {
+      "name": "web_fetch",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
+      "description": "web_fetch"
+    }
+  ],
+  "modelResponses": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "s1",
+          "arguments": "{\"query\":\"Who won the FIFA World Cup 2026?\"}",
+          "name": "web_search"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "f1",
+          "arguments": "{\"url\":\"https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\"}",
+          "name": "web_fetch"
+        }
+      ]
+    },
+    {
+      "content": "Spain won the FIFA World Cup 2026.",
+      "toolCalls": []
+    }
+  ],
+  "toolResults": [
+    {
+      "content": "Search engine: test\nQuery: q\nResults: 1\n\n1. Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey\nURL: https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\nSnippet: Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey",
+      "success": true,
+      "arguments": "{\"query\":\"Who won the FIFA World Cup 2026?\"}",
+      "tool": "web_search"
+    },
+    {
+      "content": "URL: https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\nRedirected-From: https://inside.fifa.com/en/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\nHTTP status: 200\nContent-Type: text/html; charset=utf-8\nTitle: Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey\n\nThe game-changing FIFA World Cup 2026™ came to a thrilling close on Sunday, with Spain claiming their second FIFA World Cup™ crown courtesy of a 1-0 victory over Argentina. The game-changing FIFA World Cup 2026™ came to a thrilling close on Sunday, with Spain claiming their second FIFA World Cup™ crown courtesy of a 1-0 victory over Argentina. The game-changing FIFA World Cup 2026™ came to a thrilling close on Sunday, with Spain claiming their second FIFA World Cup™ crown courtesy of a 1-0 victory over Argentina. Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey FIFA Rewards FIFA+ FIFA Store FIFA Collect English Tournaments & Events Matches & Stats News Rankings Tickets & Hospitality Play Inside FIFA More Tournaments & Events Matches & Stats News Rankings Tickets & Hospitality Play Inside FIFA Sunday 19 July 2026, 22:45 Organisation Spain crowned FIFA World Cup 2026™ Champions in New York New Jersey Spain claim second FIFA World Cup™ title with thrilling extra-time win over Argentina Full New York New Jersey Stadium witnesses landmark FIFA World Cup™ Topps Final Halftime Show Final tournament attendance a record-setting 6,810,966 fans The game-changing FIFA World Cup 2026™ came to a thrilling close on Sunday, with Spain claiming their second FIFA World Cup™ crown courtesy of a 1-0 victory over Argentina. At a full and colourful New York New Jersey Stadium, La Roja etched their names into the history books as winners of the first-ever 48-team, 104-match FIFA World Cup. With the teams locked at 0-0 after 90 minutes, attacker Ferran Torres scored the only goal of the match in the 106th minute to secure the title for Spain, who become the first nation to hold the FIFA World Cup and FIFA Women’s World Cup™ trophies simultaneously. The action-packed Final also featured the FIFA World Cup Topps Final Halftime Show – a landmark celebration intersecting sport, music and global impact. Produced by Global Citizen, the Chris Martin-curated FIFA World Cup 2026 Topps Final Halftime Show was co-headlined by Madonna, Shakira, BTS and Justin Bieber, and also featured Burna Boy, Gustavo Dudamel, the New York Philharmonic, and the PS 22 Chorus alongside Coldplay. Following Sunday’s Final, the official award winners for the tournament were announced . Spain dominated the honours, with Rodri awarded the adidas Golden Ball Award, Unai Simón recognised with the adidas Golden Glove Award, and Pau Cubarsí feted with the Young Player Award presented by Aramco. The full list of FIFA World Cup 2026™ award winners can be accessed here . A total of 6,810,966 fans attended the record-setting 23rd edition of the tournament, which was the first to be co-hosted by three countries – Canada, Mexico and the United States. Collectively, these supporters witnessed a stunning 308 goals across the tournament’s 16 stadiums , as the world united on and off the pitch for a 39-day celebration of football that set new benchmarks for sport. Comprehensive digital coverage of the FIFA World Cup 2026™ Final is available at FIFA.com . PDF FIFA World Cup 2026™ - Official FIFA Awards Related Topics Tournament Organisation Organisation FIFA World Cup 2026™ Spain UEFA ^ Cookie Settings",
+      "success": true,
+      "arguments": "{\"url\":\"https://inside.fifa.com/organisation/news/spain-crowned-world-cup-2026-champions-new-york-new-jersey\"}",
+      "tool": "web_fetch"
+    }
+  ]
+}

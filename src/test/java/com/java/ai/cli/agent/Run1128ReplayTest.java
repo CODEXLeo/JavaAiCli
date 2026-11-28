@@ -1,5 +1,8 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.query.ResearchQueries;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,9 +38,9 @@ class Run1128ReplayTest {
 
 	@Test
 	void recoveryQueriesUseTheProductNameNotTheTypo() {
-		assertEquals("Android latest version release date", AgentLoop.profiledVersionTopic("Android latest version release dtae"));
-		assertEquals("Emacs latest version", AgentLoop.profiledVersionTopic("What is the latest version as per Emacs download page?"));
-		assertEquals(null, AgentLoop.profiledVersionTopic("Netaji birthday"));
+		assertEquals("Android latest version release date", ResearchQueries.profiledVersionTopic("Android latest version release dtae"));
+		assertEquals("Emacs latest version", ResearchQueries.profiledVersionTopic("What is the latest version as per Emacs download page?"));
+		assertEquals(null, ResearchQueries.profiledVersionTopic("Netaji birthday"));
 	}
 
 	/*

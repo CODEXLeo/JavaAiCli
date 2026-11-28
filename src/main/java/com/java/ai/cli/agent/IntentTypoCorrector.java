@@ -30,9 +30,8 @@ import java.util.regex.Pattern;
 public final class IntentTypoCorrector {
 
 	/*
-	 * "winner" and "champion" decide whether a dated question is about an event
-	 * after the model's training period. "Fifa 2026 worldcup winer" (2026-11-25) got
-	 * no research and the model answered from 2023 memory ("held in Qatar").
+	 * "winner" and "champion" decide whether a dated question is about an event after the
+	 * model's training period. (D-15)
 	 */
 	private static final List<String> VOCABULARY = List.of("latest", "current", "newest", "version", "versions", "release", "released", "releases", "winner", "winners", "champion",
 			"champions");

@@ -6,8 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import com.java.ai.cli.config.Configuration;
-import com.java.ai.cli.config.SecretConfig;
+import com.java.ai.cli.security.SecretConfig;
 import com.java.ai.cli.exception.ConfigurationException;
 import com.java.ai.cli.exception.SecretException;
 
@@ -21,24 +20,10 @@ public final class SecretManager {
 	private final Map<String, String> environment;
 
 	/**
-	 * Loads secrets from the process environment and the project .env file.
-	 */
-	public SecretManager() {
-		this(new Configuration().secret(), loadEnvironment());
-	}
-
-	/**
 	 * Creates a secret manager using the supplied configuration.
 	 */
 	public SecretManager(SecretConfig configuration) {
 		this(configuration, loadEnvironment());
-	}
-
-	/**
-	 * Creates a secret manager using the application's secret configuration.
-	 */
-	public SecretManager(Configuration configuration) {
-		this(Objects.requireNonNull(configuration, "configuration must not be null").secret(), loadEnvironment());
 	}
 
 	/**

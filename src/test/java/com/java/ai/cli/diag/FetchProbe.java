@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.tool.search.WebFetchTool;
 import com.java.ai.cli.version.StructuredVersionEvidence;
 import com.java.ai.cli.version.VersionProfiles;

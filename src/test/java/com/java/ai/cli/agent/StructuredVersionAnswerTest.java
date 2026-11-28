@@ -1,5 +1,10 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.answer.SourceCitations;
+import com.java.ai.cli.agent.answer.ReleaseDates;
+import com.java.ai.cli.agent.evidence.SourceRanking;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,9 +24,9 @@ import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.search.SearchQueryNormalizer;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 /**
  * End-to-end: the questions that ended in "couldn't verify" on 2026-11-23 with
@@ -37,7 +42,7 @@ class StructuredVersionAnswerTest {
 	void javaIsAnsweredFromTheCurrentVersionsList() {
 		String answer = run("java latest version", "JDK Release Notes", com.java.ai.cli.version.StructuredVersionEvidenceTest.JAVA_INDEX_URL,
 				com.java.ai.cli.version.StructuredVersionEvidenceTest.JAVA_INDEX);
-		assertTrue(answer.startsWith("Java 27 is the latest current release"), answer);
+		assertTrue(answer.startsWith("JDK 27 is the latest current release"), answer);
 		assertFalse(answer.toLowerCase().contains(FAILURE), answer);
 	}
 
@@ -604,14 +609,14 @@ class StructuredVersionAnswerTest {
 	@Test
 	void anOldReleaseDateGetsANoteAndARecentOneDoesNot() {
 		com.java.ai.cli.version.VersionProfile android = com.java.ai.cli.version.VersionProfiles.detect("Android latest version").profile();
-		assertEquals("", AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2026, 11, 25)), "5 months: no note");
-		assertEquals("", AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 7, 15)), "13 months exactly: still within the margin");
-		String late = AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 8, 20));
+		assertEquals("", ReleaseDates.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2026, 11, 25)), "5 months: no note");
+		assertEquals("", ReleaseDates.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 7, 15)), "13 months exactly: still within the margin");
+		String late = ReleaseDates.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2027, 8, 20));
 		assertTrue(late.startsWith(" That release is over a year old, longer than Android's usual yearly gap"), late);
-		assertTrue(AgentLoop.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2029, 1, 1)).contains("2 years old"));
-		assertEquals("", AgentLoop.cadenceNote(com.java.ai.cli.version.VersionProfiles.detect("Python latest version").profile(), "October 1, 2020", java.time.LocalDate.of(2026, 11, 25)),
+		assertTrue(ReleaseDates.cadenceNote(android, "June 16, 2026", java.time.LocalDate.of(2029, 1, 1)).contains("2 years old"));
+		assertEquals("", ReleaseDates.cadenceNote(com.java.ai.cli.version.VersionProfiles.detect("Python latest version").profile(), "October 1, 2020", java.time.LocalDate.of(2026, 11, 25)),
 				"no cadence in the profile: no note");
-		assertEquals("", AgentLoop.cadenceNote(android, "sometime in 2026", java.time.LocalDate.of(2028, 1, 1)), "unreadable date: no note");
+		assertEquals("", ReleaseDates.cadenceNote(android, "sometime in 2026", java.time.LocalDate.of(2028, 1, 1)), "unreadable date: no note");
 	}
 
 	@Test
@@ -652,15 +657,15 @@ class StructuredVersionAnswerTest {
 	@Test
 	void onlyTheProductsOwnWikipediaArticleCounts() {
 		com.java.ai.cli.version.VersionSubject android = com.java.ai.cli.version.VersionProfiles.detect("Android latest version");
-		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(operating_system)"));
-		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"), "a disambiguation page (2026-11-25 19:09)");
-		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(disambiguation)"));
-		assertTrue(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(mobile_operating_system)"), "a renamed article");
-		assertFalse(AgentLoop.isMainWikipediaArticle(com.java.ai.cli.version.VersionProfiles.detect("Python latest version"),
+		assertTrue(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(operating_system)"));
+		assertFalse(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android"), "a disambiguation page (2026-11-25 19:09)");
+		assertFalse(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(disambiguation)"));
+		assertTrue(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_(mobile_operating_system)"), "a renamed article");
+		assertFalse(SourceRanking.isMainWikipediaArticle(com.java.ai.cli.version.VersionProfiles.detect("Python latest version"),
 				"https://en.wikipedia.org/wiki/Python_(programming_language)"), "no article named for Python");
-		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_version_history"));
-		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/List_of_Android_smartphones"));
-		assertFalse(AgentLoop.isMainWikipediaArticle(android, "https://www.android.com/wiki/Android"));
+		assertFalse(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/Android_version_history"));
+		assertFalse(SourceRanking.isMainWikipediaArticle(android, "https://en.wikipedia.org/wiki/List_of_Android_smartphones"));
+		assertFalse(SourceRanking.isMainWikipediaArticle(android, "https://www.android.com/wiki/Android"));
 	}
 
 	@Test
@@ -778,7 +783,7 @@ class StructuredVersionAnswerTest {
 		// Exactly what was printed on 2026-11-24: no version in the answer itself, but the
 		// application's source list contains the title "How to get the Windows 11 2026 Update".
 		String answer = "Windows 11 offers a multi-edition ISO file for x64 devices, which includes an ARM64 version available here. "
-				+ "Windows 11 requires a 64-bit CPU and must meet system requirements before installation.\n\n" + AgentLoop.APP_SOURCES_HEADER
+				+ "Windows 11 requires a 64-bit CPU and must meet system requirements before installation.\n\n" + SourceCitations.APP_SOURCES_HEADER
 				+ "\n\nPages fetched and inspected (1):\n- Download Windows 11\n  URL: " + com.java.ai.cli.version.StructuredVersionEvidenceTest.WINDOWS_URL
 				+ "\n\nDistinct search results returned (2):\n1 also listed above as fetched page(s)\nOther returned results not fetched:\n- How to get the Windows 11 2026 Update"
 				+ "\n  URL: https://blogs.windows.com/windowsexperience/2026/09/29/how-to-get-windows-11-2026-update/";
@@ -788,7 +793,7 @@ class StructuredVersionAnswerTest {
 
 	@Test
 	void verifiedAnswerKeepsItsSourceList() {
-		String answer = "Python 3.15.2 is the latest current release.\n\n" + AgentLoop.APP_SOURCES_HEADER + "\n\nPages fetched and inspected (1):\n- Download Python\n  URL: "
+		String answer = "Python 3.15.2 is the latest current release.\n\n" + SourceCitations.APP_SOURCES_HEADER + "\n\nPages fetched and inspected (1):\n- Download Python\n  URL: "
 				+ com.java.ai.cli.version.StructuredVersionEvidenceTest.PYTHON_URL;
 		String guarded = ResearchAnswerGuard.guard("python latest version", answer, List.of(Message.tool(com.java.ai.cli.version.StructuredVersionEvidenceTest.PYTHON_PAGE)));
 		assertEquals(answer, guarded);

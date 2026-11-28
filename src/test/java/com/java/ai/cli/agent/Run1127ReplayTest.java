@@ -1,5 +1,9 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.version.GenericVersionEvidenceExtractor;
+
+import com.java.ai.cli.tool.AgentContext;
+
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;

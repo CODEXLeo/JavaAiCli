@@ -111,6 +111,29 @@ public final class VersionProfiles {
 		}
 	}
 
+	@SuppressWarnings("unchecked")
+	private static List<VersionProfile.Statement> statements(Object value) {
+		List<VersionProfile.Statement> result = new ArrayList<>();
+		for (Object entry : (List<Object>) Objects.requireNonNullElse(value, List.of())) {
+			Map<String, Object> map = (Map<String, Object>) entry;
+			result.add(new VersionProfile.Statement(Pattern.compile((String) map.get("pattern"), Pattern.CASE_INSENSITIVE | Pattern.DOTALL),
+					Objects.requireNonNullElse((String) map.get("label"), "stated on the official page")));
+		}
+		return result;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<VersionProfile.ResultScore> resultScores(Object value) {
+		List<VersionProfile.ResultScore> result = new ArrayList<>();
+		for (Object entry : (List<Object>) Objects.requireNonNullElse(value, List.of())) {
+			Map<String, Object> map = (Map<String, Object>) entry;
+			String title = (String) map.get("title");
+			result.add(new VersionProfile.ResultScore((String) map.get("url"), (String) map.get("text"), title == null ? null : Pattern.compile(title, Pattern.CASE_INSENSITIVE),
+					((Number) map.get("weight")).doubleValue()));
+		}
+		return result;
+	}
+
 	/** Parses a registry document; public for tests and custom registries. */
 	@SuppressWarnings("unchecked")
 	public static List<VersionProfile> parse(String json) {
@@ -125,7 +148,10 @@ public final class VersionProfiles {
 						(String) map.get("evidenceProduct"), strings(map.get("versionSources")), strings(map.get("docsHosts")), strings(map.get("releaseUrlHints")),
 						strings(map.get("rejectUrlHints")), strings(map.get("scopedUrls")).stream().map(Pattern::compile).toList(), (String) map.get("wikipediaArticle"),
 						map.get("releaseCadenceMonths") == null ? null : ((Number) map.get("releaseCadenceMonths")).intValue(),
-						(String) map.get("officialQuery")));
+						map.get("officialQuery") instanceof String single ? List.of(single) : strings(map.get("officialQuery")), statements(map.get("statements")),
+						map.get("ltsStatement") == null ? null : Pattern.compile((String) map.get("ltsStatement"), Pattern.CASE_INSENSITIVE | Pattern.DOTALL), (String) map.get("answerName"),
+						strings(map.get("discoveryQueries")), resultScores(map.get("resultScores")),
+						resultScores(map.get("fetchScores")), map.get("scopedFetchWeight") == null ? 0 : ((Number) map.get("scopedFetchWeight")).intValue()));
 			} catch (RuntimeException exception) {
 				throw new IllegalStateException("Invalid version profile '" + id + "' in " + RESOURCE + ": " + exception.getMessage(), exception);
 			}
@@ -265,10 +291,7 @@ public final class VersionProfiles {
 	}
 
 	/*
-	 * "What is the latest version as per Emacs download page?", 2026-11-28: the
-	 * subject came out as "per emacs", so no profile matched and none of the Emacs
-	 * steps ran. A leading "as per" / "according to" introduces the source, not the
-	 * product.
+	 * A leading "as per" / "according to" introduces the source, not the product. (D-58)
 	 */
 	private static final Pattern SOURCE_PHRASE = Pattern.compile("^(?:(?:as\\s+)?per|according\\s+to|based\\s+on|going\\s+by)\\s+(?:the\\s+)?");
 
@@ -294,12 +317,10 @@ public final class VersionProfiles {
 	}
 
 	/*
-	 * "Springbot latest version" and "Latest Springbioot version", 2026-11-28: no
-	 * profile matched, so none of the Spring Boot steps ran. The subject, letters
-	 * only, may differ from a profile's name by one letter (two for names of nine or
-	 * more letters): a wrong, missing, extra or swapped letter. Names under five
-	 * letters (Go, Rust, Java) are not matched this way, and the first letter must
-	 * agree, so "locker" is not Docker.
+	 * The subject, letters only, may differ from a profile's name by one letter (two for names
+	 * of nine or more letters): a wrong, missing, extra or swapped letter. Names under five
+	 * letters (Go, Rust, Java) are not matched this way, and the first letter must agree, so
+	 * "locker" is not Docker. (D-59)
 	 */
 	static VersionProfile misspelledProfile(String span) {
 		String subject = Arrays.stream(Objects.requireNonNullElse(span, "").split(" ")).filter(token -> !NUMERIC_TOKEN.matcher(token).matches() && !FILLER.contains(token))
@@ -389,11 +410,9 @@ public final class VersionProfiles {
 	}
 
 	/**
-	 * As {@link #isVersionScopedUrl(String)}, with a dated page more than twelve
-	 * months older than {@code today} also counted: an announcement from
-	 * /2020/12/31/ says which release was new then, not now. 2026-11-25: "Rust
-	 * latest version. eb earch" found blog.rust-lang.org/2020/12/31/Rust-1.49.0/,
-	 * and "Rust 1.49.0 is the latest current release" was accepted.
+	 * As {@link #isVersionScopedUrl(String)}, with a dated page more than twelve months older
+	 * than {@code today} also counted: an announcement from /2020/12/31/ says which release was
+	 * new then, not now. (D-60)
 	 */
 	public static boolean isVersionScopedUrl(String url, java.time.LocalDate today) {
 		VersionProfile.ParsedUrl parsed = VersionProfile.ParsedUrl.of(url);

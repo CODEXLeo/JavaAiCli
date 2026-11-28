@@ -27,7 +27,7 @@ public final class ModelRouter {
                 new ModelPolicy(configuration.model());
 
         this.secretManager =
-                new SecretManager(configuration);
+                new SecretManager(configuration.secret());
     }
 
     public ChatModel defaultModel() {

@@ -3,7 +3,7 @@ package com.java.ai.cli.security;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-import com.java.ai.cli.config.PrivacyConfig;
+import com.java.ai.cli.security.PrivacyConfig;
 
 public final class PrivacyFilter {
 

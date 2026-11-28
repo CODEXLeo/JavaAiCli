@@ -1,5 +1,9 @@
 package com.java.ai.cli.tool;
 
+import com.java.ai.cli.model.ToolResult;
+
+import com.java.ai.cli.model.ToolDefinition;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -8,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import com.java.ai.cli.agent.AgentContext;
+import com.java.ai.cli.tool.AgentContext;
 import com.java.ai.cli.exception.ToolException;
 import com.java.ai.cli.model.ToolCall;
 

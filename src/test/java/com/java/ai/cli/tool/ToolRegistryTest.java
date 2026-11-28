@@ -1,5 +1,9 @@
 package com.java.ai.cli.tool;
 
+import com.java.ai.cli.model.ToolResult;
+
+import com.java.ai.cli.model.ToolDefinition;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +12,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.java.ai.cli.agent.AgentContext;
+import com.java.ai.cli.tool.AgentContext;
 import com.java.ai.cli.exception.ToolException;
 import com.java.ai.cli.model.ToolCall;
 

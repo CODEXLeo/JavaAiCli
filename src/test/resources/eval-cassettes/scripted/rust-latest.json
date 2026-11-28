@@ -1,0 +1,64 @@
+{
+  "id": "rust-latest",
+  "question": "Rust latest version",
+  "model": {
+    "provider": "scripted",
+    "model": "seed",
+    "endpoint": "none"
+  },
+  "recordedAt": "2026-11-28",
+  "answer": "Rust 1.100.0 is the latest current release, the highest version announced as released in the official release news.\nSource: https://blog.rust-lang.org/releases/",
+  "grade": "CORRECT",
+  "expected": [
+    "(?<![\\d.])1\\.100\\.0(?![\\d.])"
+  ],
+  "expectedAsOf": "2026-11-28",
+  "tools": [
+    {
+      "name": "web_search",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+      "description": "web_search"
+    },
+    {
+      "name": "web_fetch",
+      "parameters": "{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}",
+      "description": "web_fetch"
+    }
+  ],
+  "modelResponses": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "s1",
+          "arguments": "{\"query\":\"Rust latest version\"}",
+          "name": "web_search"
+        }
+      ]
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "id": "f1",
+          "arguments": "{\"url\":\"https://blog.rust-lang.org/releases/\"}",
+          "name": "web_fetch"
+        }
+      ]
+    }
+  ],
+  "toolResults": [
+    {
+      "content": "Search engine: test\nQuery: q\nResults: 1\n\n1. The Rust Release Announcements\nURL: https://blog.rust-lang.org/releases/\nSnippet: The Rust Release Announcements",
+      "success": true,
+      "arguments": "{\"query\":\"Rust latest version\"}",
+      "tool": "web_search"
+    },
+    {
+      "content": "URL: https://blog.rust-lang.org/releases/\nHTTP status: 200\nContent-Type: text/html; charset=utf-8\nTitle: The Rust Release Announcements\n\nEmpowering everyone to build reliable and efficient software. The Rust Release Announcements Rust Release Announcements Rust Install Learn Tools Governance Community 🖌 Light Dark System This is a subset of the main Rust blog listing only official release announcement posts. Did you know? There are convenient redirects for the latest and specific release posts: • /releases/latest • /releases/1.85.0 Releases in 2026 Nov. 12 Announcing Rust 1.100.0 Oct. 15 Announcing Rust 1.99.1 Oct. 1 Announcing Rust 1.99.0 Sept. 3 Announcing Rust 1.98.1 Aug. 20 Announcing Rust 1.98.0 July 16 Announcing Rust 1.97.1 July 9 Announcing Rust 1.97.0 June 30 Announcing Rust 1.96.1 May 28 Announcing Rust 1.96.0 Apr. 16 Announcing Rust 1.95.0 Mar. 26 Announcing Rust 1.94.1 Mar. 5 Announcing Rust 1.94.0 Feb. 12 Announcing Rust 1.93.1 Jan. 22 Announcing Rust 1.93.0 Releases in 2025 Dec. 11 Announcing Rust 1.92.0 Nov. 10 Announcing Rust 1.91.1 Oct. 30 Announcing Rust 1.91.0 Sept. 18 Announcing Rust 1.90.0 Aug. 7 Announcing Rust 1.89.0 June 26 Announcing Rust 1.88.0 May 15 Announcing Rust 1.87.0 and ten years of Rust! Apr. 3 Announcing Rust 1.86.0 Mar. 18 Announcing Rust 1.85.1 Feb. 20 Announcing Rust 1.85.0 and Rust 2024 Jan. 30 Announcing Rust 1.84.1 Jan. 9 Announcing Rust 1.84.0 Releases in 2024 Nov. 28 Announcing Rust 1.83.0 Oct. 17 Announcing Rust 1.82.0 Sept. 5 Announcing Rust 1.81.0 Aug. 8 Announcing Rust 1.80.1 July 25 Announcing Rust 1.80.0 June 13 Announcing Rust 1.79.0 May 2 Announcing Rust 1.78.0 Apr. 9 Announcing Rust 1.77.2 Mar. 28 Announcing Rust 1.77.1 Mar. 21 Announcing Rust 1.77.0 Feb. 8 Announcing Rust 1.76.0 Releases in 2023 Dec. 28 Announcing Rust 1.75.0 Dec. 7 Announcing Rust 1.74.1 Nov. 16 Announcing Rust 1.74.0 Oct. 5 Announcing Rust 1.73.0 Sept. 19 Announcing Rust 1.72.1 Aug. 24 Announcing Rust 1.72.0 Aug. 3 Announcing Rust 1.71.1 July 13 Announcing Rust 1.71.0 June 1 Announcing Rust 1.70.0 Apr. 20 Announcing Rust 1.69.0 Mar. 28 Announcing Rust 1.68.2 Mar. 23 Announcing Rust 1.68.1 Mar. 9 Announcing Rust 1.68.0 Feb. 9 Announcing Rust 1.67.1 Jan. 26 Announcing Rust 1.67.0 Jan. 10 Announcing Rust 1.66.1 Releases in 2022 Dec. 15 Announcing Rust 1.66.0 Nov. 3 Announcing Rust 1.65.0 Sept. 22 Announcing Rust 1.64.0 Aug. 11 Announcing Rust 1.63.0 July 19 Announcing Rust 1.62.1 June 30 Announcing Rust 1.62.0 May 19 Announcing Rust 1.61.0 Apr. 7 Announcing Rust 1.60.0 Feb. 24 Announcing Rust 1.59.0 Jan. 20 Announcing Rust 1.58.1 Jan. 13 Announcing Rust 1.58.0 Releases in 2021 Dec. 2 Announcing Rust 1.57.0 Nov. 1 Announcing Rust 1.56.1 Oct. 21 Announcing Rust 1.56.0 and Rust 2021 Sept. 9 Announcing Rust 1.55.0 July 29 Announcing Rust 1.54.0 June 17 Announcing Rust 1.53.0 May 10 Announcing Rust 1.52.1 May 6 Announcing Rust 1.52.0 Mar. 25 Announcing Rust 1.51.0 Feb. 11 Announcing Rust 1.50.0 Releases in 2020 Dec. 31 Announcing Rust 1.49.0 Nov. 19 Announcing Rust 1.48.0 Oct. 8 Announcing Rust 1.47.0 Aug. 27 Announcing Rust 1.46.0 Aug. 3 Announcing Rust 1.45.2 July 30 Announcing Rust 1.45.1 July 16 Announcing Rust 1.45.0 June 18 Announcing Rust 1.44.1 June 4 Announcing Rust 1.44.0 May 7 Announcing Rust 1.43.1 Apr. 23 Announcing Rust 1.43.0 Mar. 12 Announcing Rust 1.42.0 Feb. 27 Announcing Rust 1.41.1 Jan. 30 Announcing Rust 1.41.0 Releases in 2019 Dec. 19 Announcing Rust 1.40.0 Nov. 7 Announcing Rust 1.39.0 Sept. 26 Announcing Rust 1.38.0 Aug. 15 Announcing Rust 1.37.0 July 4 Announcing Rust 1.36.0 May 23 Announcing Rust 1.35.0 May 14 Announcing Rust 1.34.2 Apr. 25 Announcing Rust 1.34.1 Apr. 11 Announcing Rust 1.34.0 Feb. 28 Announcing Rust 1.33.0 Jan. 17 Announcing Rust 1.32.0 Releases in 2018 Dec. 20 Announcing Rust 1.31.1 Dec. 6 Announcing Rust 1.31 and Rust 2018 Nov. 8 Announcing Rust 1.30.1 Oct. 25 Announcing Rust 1.30 Oct. 12 Announcing Rust 1.29.2 Sept. 25 Announcing Rust 1.29.1 Sept. 13 Announcing Rust 1.29 Aug. 2 Announcing Rust 1.28 July 20 Announcing Rust 1.27.2 July 10 Announcing Rust 1.27.1 June 21 Announcing Rust 1.27 June 5 Announcing Rust 1.26.2 May 29 Announcing Rust 1.26.1 May 10 Announcing Rust 1.26 Mar. 29 Announcing Rust 1.25 Mar. 1 Announcing Rust 1.24.1 Feb. 15 Announcing Rust 1.24 Jan. 4 Announcing Rust 1.23 Releases in 2017 Nov. 22 Announcing Rust 1.22 (and 1.22.1) Oct. 12 Announcing Rust 1.21 Aug. 31 Announcing Rust 1.20 July 20 Announcing Rust 1.19 June 8 Announcing Rust 1.18 Apr. 27 Announcing Rust 1.17 Mar. 16 Announcing Rust 1.16 Feb. 9 Announcing Rust 1.15.1 Feb. 2 Announcing Rust 1.15 Releases in 2016 Dec. 22 Announcing Rust 1.14 Nov. 10 Announcing Rust 1.13 Oct. 20 Announcing Rust 1.12.1 Sept. 29 Announcing Rust 1.12 Aug. 18 Announcing Rust 1.11 July 7 Announcing Rust 1.10 May 26 Announcing Rust 1.9 Apr. 14 Announcing Rust 1.8 Mar. 2 Announcing Rust 1.7 Jan. 21 Announcing Rust 1.6 Releases in 2015 Dec. 10 Announcing Rust 1.5 Oct. 29 Announcing Rust 1.4 Sept. 17 Announcing Rust 1.3 Aug. 6 Announcing Rust 1.2 June 25 Rust 1.1 stable, the Community Subteam, and RustCamp May 15 Announcing Rust 1.0 Get help! Documentation Contact the Rust Team Terms and policies Code of Conduct Licenses Logo Policy and Media Guide Security Disclosures All Policies Social RSS Main Blog \"Inside Rust\" Blog Maintained by the Rust Team. See a typo? Send a fix here !",
+      "success": true,
+      "arguments": "{\"url\":\"https://blog.rust-lang.org/releases/\"}",
+      "tool": "web_fetch"
+    }
+  ]
+}

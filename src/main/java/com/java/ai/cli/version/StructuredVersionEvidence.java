@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * <p>
  * The sentence-based checks require wording such as "JDK 27 is the current
  * feature release". Real official pages usually communicate the same fact
- * through layout instead (verified against the pages fetched on 2026-11-23):
+ * through layout instead:
  * <ul>
  * <li><b>Current-versions list</b>: Oracle's JDK release-notes index has the
  * heading "Current Java SE Versions:" followed by "JDK 27 ... JDK 25 ... JDK 21
@@ -44,6 +44,7 @@ import java.util.regex.Pattern;
  * unregistered product), it must not be a single-release-line page, preview
  * versions are ignored, and the news rule needs at least two release entries so
  * that one old announcement can never count as "latest".
+ * (D-54)
  */
 public final class StructuredVersionEvidence {
 
@@ -95,6 +96,10 @@ public final class StructuredVersionEvidence {
 		}
 		if (subject.is("c")) {
 			return isoCStandard(url, pageText);
+		}
+		Optional<Finding> stated = profileStatement(subject, url, pageText);
+		if (stated.isPresent()) {
+			return stated;
 		}
 		String product = productPattern(subject);
 		if (product == null) {
@@ -164,8 +169,50 @@ public final class StructuredVersionEvidence {
 		if (subject.is("windows") && version.matches("(?i)\\d{2}H[12]")) {
 			return "Windows 11 version " + version.toUpperCase(Locale.ROOT);
 		}
-		String name = subject.isKnown() ? subject.profile().displayName() : subject.productName();
+		String name = subject.isKnown() ? subject.profile().answerName() : subject.productName();
 		return name + " " + version;
+	}
+
+	/**
+	 * The product's own sentences for its current release, from its profile ("JDK 27 is the current feature
+	 * release", "4.1.0 CURRENT GA"). The highest version any statement names on the page wins.
+	 */
+	private static Optional<Finding> profileStatement(VersionSubject subject, String url, String pageText) {
+		if (!subject.isKnown()) {
+			return Optional.empty();
+		}
+		String text = body(pageText);
+		Finding best = null;
+		for (VersionProfile.Statement statement : subject.profile().statements()) {
+			for (String version : versions(statement.pattern(), text)) {
+				if (best == null || compareNumeric(version, best.version()) > 0) {
+					best = new Finding(version, statement.label(), url);
+				}
+			}
+		}
+		return Optional.ofNullable(best);
+	}
+
+	/**
+	 * The newest long-term-support release the official pages name, at most {@code latest}; null when the
+	 * product has no LTS statement or no page names one.
+	 */
+	public static String latestLts(VersionSubject subject, String latest, List<Map.Entry<String, String>> urlAndPageText) {
+		if (!subject.isKnown() || subject.profile().ltsStatement() == null) {
+			return null;
+		}
+		String best = null;
+		for (Map.Entry<String, String> page : urlAndPageText) {
+			if (!isEligibleSource(subject, page.getKey())) {
+				continue;
+			}
+			for (String version : versions(subject.profile().ltsStatement(), body(page.getValue()))) {
+				if ((latest == null || compareNumeric(version, latest) <= 0) && (best == null || compareNumeric(version, best) > 0)) {
+					best = version;
+				}
+			}
+		}
+		return best;
 	}
 
 	// ----------------------------------------------------------------- rules
@@ -270,12 +317,12 @@ public final class StructuredVersionEvidence {
 	 * Release news, in either form:
 	 * <ul>
 	 * <li>"GCC 16.2 released [2026-08-..]", "Product X.Y is now available"</li>
-	 * <li>"Announcing Rust 1.100.0" (blog.rust-lang.org/releases/, as your app
-	 * fetched it on 2026-11-24)</li>
+	 * <li>"Announcing Rust 1.100.0"</li>
 	 * </ul>
 	 * An archive page is never used: gcc.gnu.org/news.html starts with a "More
 	 * current news" link and its newest entry is GCC 15.1 from 2025, so it made
 	 * an old release look current.
+	 * (D-55)
 	 */
 	private static Optional<Finding> releaseNewsList(String product, String url, String text) {
 		if (NEWS_ARCHIVE.matcher(text).find()) {
@@ -339,13 +386,11 @@ public final class StructuredVersionEvidence {
 	}
 
 	/**
-	 * learn.microsoft.com/.../windows11-release-information: the table under
-	 * "Windows 11 current versions by servicing option" has one row per version,
-	 * for example "26H2 | General Availability Channel | 2026-09-29 | ...". The
-	 * newest General Availability version is the answer (26H2 beats 26H1, which is
-	 * a release for new devices only). The LTSC table that follows is excluded.
-	 * The page was fetched for "Windows latest version" on 2026-11-24 and no rule
-	 * read it, so the model's answer was the only candidate and it was rejected.
+	 * learn.microsoft.com/.../windows11-release-information: the table under "Windows 11 current
+	 * versions by servicing option" has one row per version, for example "26H2 | General
+	 * Availability Channel | 2026-09-29 | ...". The newest General Availability version is the
+	 * answer (26H2 beats 26H1, which is a release for new devices only). The LTSC table that
+	 * follows is excluded. (D-56)
 	 */
 	private static Optional<Finding> windowsServicingTable(String url, String text) {
 		Matcher heading = WINDOWS_CURRENT_TABLE.matcher(text);
@@ -425,11 +470,8 @@ public final class StructuredVersionEvidence {
 			return Optional.empty();
 		}
 		/*
-		 * The page must BE the C standard: its title has to start with "ISO/IEC 9899:YYYY".
-		 * Matching the number anywhere in the text answered "C17" from the C++ standard's
-		 * page (iso.org/standard/83626.html, ISO/IEC 14882:2024, status Published), which
-		 * cites ISO/IEC 9899:2018 as a reference (2026-11-25). Amendments and corrigenda
-		 * ("ISO/IEC 9899:1990/Amd 1:1995") are not editions and are rejected too.
+		 * The page must BE the C standard: its title has to start with "ISO/IEC 9899:YYYY". Amendments and corrigenda ("ISO/IEC 9899:1990/Amd 1:1995") are
+		 * not editions and are rejected too. (D-57)
 		 */
 		Matcher title = TITLE_LINE.matcher(text);
 		if (!title.find()) {

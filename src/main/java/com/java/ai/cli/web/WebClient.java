@@ -99,9 +99,7 @@ public final class WebClient implements WebPageFetcher {
 			}
 			if (statusCode == 429 && !retriedAfterTooManyRequests) {
 				/*
-				 * gnu.org, 2026-11-26: four fetches within half a minute; the second to fourth
-				 * answered 429 Too Many Requests, including the page listing Emacs releases.
-				 * Wait as asked (at most 8 s, 3 s when the server does not say) and ask once more.
+				 * Wait as asked (at most 8 s, 3 s when the server does not say) and ask once more. (D-61)
 				 */
 				closeQuietly(response.body());
 				retriedAfterTooManyRequests = true;

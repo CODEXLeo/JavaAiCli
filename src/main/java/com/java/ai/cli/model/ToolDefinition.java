@@ -1,4 +1,4 @@
-package com.java.ai.cli.tool;
+package com.java.ai.cli.model;
 
 import java.util.Objects;
 

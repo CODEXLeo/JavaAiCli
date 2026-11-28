@@ -1,5 +1,8 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
+import com.java.ai.cli.agent.question.QuestionClassifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -60,17 +63,16 @@ public final class Agent {
 	}
 
 	/**
-	 * "Java latest version. Python latest version. Rust latest version." asked in one
-	 * message: each product needs its own research (its own searches, fetches and
-	 * official pages), so each sentence becomes its own turn. On 2026-11-24 the
-	 * combined question was searched as one query and only Java was answered.
+	 * "Java latest version. Python latest version. Rust latest version." asked in one message:
+	 * each product needs its own research (its own searches, fetches and official pages), so
+	 * each sentence becomes its own turn.
 	 *
-	 * Split only when every sentence is a research question that stands on its own:
-	 * a current-version question about a product not asked earlier in the message,
-	 * or a dated current-event question such as "Fifa 2026 worldcup winner". At
-	 * least one sentence must be a version question. Anything else ("What is Java?
-	 * Python latest version.") stays one message, because a sentence that is not a
-	 * research question may depend on the others.
+	 * Split only when every sentence is a research question that stands on its own: a
+	 * current-version question about a product not asked earlier in the message, or a dated
+	 * current-event question such as "Fifa 2026 worldcup winner". At least one sentence must be
+	 * a version question. Anything else ("What is Java? Python latest version.") stays one
+	 * message, because a sentence that is not a research question may depend on the others.
+	 * (D-01)
 	 */
 	static List<String> separateVersionQuestions(String input) {
 		List<String> parts = java.util.Arrays.stream(input.split("(?:[.?!;]+(?=\\s|$)|\\R)+")).map(String::trim).filter(part -> !part.isEmpty()).toList();
@@ -85,7 +87,7 @@ public final class Agent {
 				if (product.isBlank() || !products.add(product)) {
 					return List.of(input);
 				}
-			} else if (!AgentLoop.isFifaWorldCupWinnerQuestion(part) && !AgentLoop.isCurrentEventQuestion(part)) {
+			} else if (!QuestionClassifier.isFifaWorldCupWinnerQuestion(part) && !QuestionClassifier.isCurrentEventQuestion(part)) {
 				return List.of(input);
 			}
 		}

@@ -12,7 +12,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 import com.java.ai.cli.config.SearchConfig;
-import com.java.ai.cli.config.SecretConfig;
+import com.java.ai.cli.security.SecretConfig;
 import com.java.ai.cli.exception.SearchException;
 import com.java.ai.cli.security.SecretManager;
 

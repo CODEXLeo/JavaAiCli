@@ -3,7 +3,7 @@ package com.java.ai.cli.model;
 import java.util.List;
 import java.util.Objects;
 
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 public record Message(MessageRole role, String content, List<ToolCall> toolCalls, String toolCallId) {
 

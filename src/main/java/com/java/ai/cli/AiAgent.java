@@ -6,7 +6,7 @@ import java.io.InputStreamReader;
 import java.util.Locale;
 
 import com.java.ai.cli.agent.Agent;
-import com.java.ai.cli.agent.AgentContext;
+import com.java.ai.cli.tool.AgentContext;
 import com.java.ai.cli.agent.SystemPromptManager;
 import com.java.ai.cli.config.AgentConfig;
 import com.java.ai.cli.config.Configuration;
@@ -36,7 +36,7 @@ public final class AiAgent {
 		Configuration configuration = new Configuration();
 		ModelRouter modelRouter = new ModelRouter(configuration);
 		ChatModel chatModel = modelRouter.defaultModel();
-		SearchManager searchManager = new SearchManager(configuration.search(), new com.java.ai.cli.security.SecretManager(configuration));
+		SearchManager searchManager = new SearchManager(configuration.search(), new com.java.ai.cli.security.SecretManager(configuration.secret()));
 		ModelInfo modelInfo = chatModel.info();
 		AgentConfig agentConfig = configuration.agent();
 		SystemPromptManager systemPromptManager = new SystemPromptManager(agentConfig, configuration.applicationName(), modelInfo);
@@ -90,6 +90,10 @@ public final class AiAgent {
 				handleSearchCommand(input, searchManager);
 				continue;
 			}
+			if (isCommand(input, "/eval")) {
+				handleEvalCommand(input, agent);
+				continue;
+			}
 			if (isCommand(input, "/route")) {
 				automaticRoutingEnabled = handleRoutingCommand(input, searchManager, automaticRoutingEnabled);
 				continue;
@@ -114,6 +118,22 @@ public final class AiAgent {
 				}
 			}
 			processInput(agent, input);
+		}
+	}
+
+	/**
+	 * /eval runs the question set on the current model; /eval openai,ollama-local
+	 * on the named ones. Results are graded and written to target/eval/.
+	 */
+	private static void handleEvalCommand(String input, Agent agent) {
+		String argument = commandArgument(input, "/eval");
+		String models = argument.isBlank() ? agent.chatModel().info().provider() : argument.replaceAll("\\s+", "");
+		try {
+			com.java.ai.cli.eval.EvalMain.main(new String[] { "--models", models });
+		} catch (java.io.IOException | RuntimeException exception) {
+			System.err.println();
+			System.err.println("ERROR: Evaluation failed: " + (exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage()));
+			System.err.println();
 		}
 	}
 
@@ -328,6 +348,8 @@ public final class AiAgent {
 		System.out.println("  /route                 Show routing mode");
 		System.out.println("  /route auto            Enable automatic model/search routing");
 		System.out.println("  /route manual          Disable automatic routing");
+		System.out.println("  /eval                  Grade the current model on the question set");
+		System.out.println("  /eval <model,model>    Grade the named models (ollama-local, ollama-cloud, openai)");
 		System.out.println("  /clear                 Clear conversation");
 		System.out.println("  /help                  Show this help");
 		System.out.println("  /exit                  Exit");

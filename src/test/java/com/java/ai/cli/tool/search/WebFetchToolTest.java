@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import com.java.ai.cli.config.WebFetchConfig;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.web.HtmlTextExtractor;
 import com.java.ai.cli.web.WebClient;
 

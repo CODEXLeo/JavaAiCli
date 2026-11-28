@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.web.WebFetchResult;
 
 /** gnu.org, 2026-11-27: the same page fetched twice in 25 seconds; the second got HTTP 429. */

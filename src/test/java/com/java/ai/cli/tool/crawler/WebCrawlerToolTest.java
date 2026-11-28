@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import com.java.ai.cli.config.WebCrawlerConfig;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 import com.java.ai.cli.web.WebPage;
 
 class WebCrawlerToolTest {

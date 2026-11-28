@@ -1,5 +1,5 @@
 {
-  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, fetched directly when nothing else establishes the version (a search finds it if the address fails). releaseCadenceMonths: usual months between major releases; an answer resting on an older release date says a newer one may exist. officialQuery: a search that finds the official release page when general searches return only third-party pages.",
+  "_comment": "Per-product rules for current-version questions. Products not listed here use the generic rules in VersionProfiles. Regexes are Java syntax, matched case-insensitively. versionSources: host or host/path-prefix whose pages may prove a version. wikipediaArticle: the English Wikipedia article whose infobox has a \"Latest release\" field, fetched directly when nothing else establishes the version (a search finds it if the address fails). releaseCadenceMonths: usual months between major releases; an answer resting on an older release date says a newer one may exist. officialQuery: a search (or a list, tried in order) that finds the official release page when general searches return only third-party pages. discoveryQueries: searches tried in order (stage 1, 2, 3) when earlier searches found no evidence; products without them use generic discovery searches. resultScores: ranking adjustments for search results on current-version questions; each applies when its url substring, text (title or snippet) substring and title regex all hold. fetchScores: adjustments to the order result URLs are fetched in (url substring rules). scopedFetchWeight: extra adjustment for a page about one release line only.",
   "profiles": [
     {
       "id": "java",
@@ -39,6 +39,100 @@
         "^https?://(?:[^/]+\\.)?jdk\\.java\\.net/\\d{1,2}(?:/|$)",
         "/projects/jdk/\\d{1,2}(?:/|$)",
         "/jdk\\d{1,2}(?:u\\d+)?[-/]"
+      ],
+      "answerName": "JDK",
+      "statements": [
+        {
+          "pattern": "\\bJDK\\s+(\\d+(?:\\.\\d+)*)\\s+is\\s+the\\s+current\\s+feature\\s+release\\b",
+          "label": "stated as the current feature release on the official page"
+        },
+        {
+          "pattern": "\\bJDK\\s+(\\d+(?:\\.\\d+)*)\\s+(?:is\\s+)?(?:the\\s+)?(?:latest\\s+release(?:\\s+of\\s+(?:the\\s+)?Java\\s+SE(?:\\s+Platform)?)?|latest\\s+Java\\s+SE\\s+release)\\b",
+          "label": "stated as the latest release on the official page"
+        }
+      ],
+      "ltsStatement": "\\bJDK\\s+(\\d+(?:\\.\\d+)*)\\s+is\\s+the\\s+latest\\s+(?:long[- ]term\\s+support|\\(\\s*LTS\\s*\\))(?:\\s*\\(\\s*LTS\\s*\\))?\\s+release\\b",
+      "discoveryQueries": [
+        "Java JDK latest stable release official release notes",
+        "site:jdk.java.net current JDK feature release",
+        "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html JDK latest stable release"
+      ],
+      "resultScores": [
+        {
+          "url": "jdk.java.net",
+          "weight": 0.4
+        },
+        {
+          "url": "release-notes",
+          "weight": 0.3
+        },
+        {
+          "url": "/releases/",
+          "weight": 0.3
+        },
+        {
+          "url": "/technologies/downloads",
+          "weight": 0.05
+        },
+        {
+          "url": "/archive",
+          "weight": -0.4
+        },
+        {
+          "url": "early-access",
+          "weight": -0.4
+        },
+        {
+          "url": "early_access",
+          "weight": -0.4
+        },
+        {
+          "url": "javadoc",
+          "weight": -0.4
+        }
+      ],
+      "fetchScores": [
+        {
+          "url": "jdk.java.net",
+          "weight": 40
+        },
+        {
+          "url": "release-notes",
+          "weight": 25
+        },
+        {
+          "url": "/releases/",
+          "weight": 25
+        },
+        {
+          "url": "/technologies/downloads",
+          "weight": 25
+        },
+        {
+          "url": "jdk-relnotes-index",
+          "weight": 30
+        },
+        {
+          "url": "/archive",
+          "weight": -40
+        },
+        {
+          "url": "early-access",
+          "weight": -40
+        },
+        {
+          "url": "early_access",
+          "weight": -40
+        },
+        {
+          "url": "javadoc",
+          "weight": -40
+        }
+      ],
+      "scopedFetchWeight": -35,
+      "officialQuery": [
+        "site:oracle.com/java/technologies/downloads Java downloads latest JDK release",
+        "site:oracle.com/java/technologies/javase/jdk-relnotes-index.html latest JDK stable release"
       ]
     },
     {
@@ -65,7 +159,30 @@
       "rejectUrlHints": [
         "://start.spring.io"
       ],
-      "scopedUrls": []
+      "scopedUrls": [],
+      "statements": [
+        {
+          "pattern": "(?<![\\d.])(\\d+\\.\\d+\\.\\d+)\\s+CURRENT\\s+GA\\b",
+          "label": "marked CURRENT GA on the official project page"
+        },
+        {
+          "pattern": "<release>\\s*(\\d+(?:\\.\\d+){1,3})\\s*</release>",
+          "label": "the latest non-snapshot release in the official Maven metadata"
+        },
+        {
+          "pattern": "(?:latest|current|stable)\\s+(?:stable\\s+)?(?:Spring\\s+Boot\\s+)?(?:release|version)\\s*(?:is|:|=)?\\s*(?:Spring\\s+Boot\\s+)?v?(\\d+\\.\\d+(?:\\.\\d+){0,2})",
+          "label": "stated as the latest release on the official page"
+        },
+        {
+          "pattern": "Spring\\s+Boot\\s+v?(\\d+\\.\\d+(?:\\.\\d+){0,2})\\s+(?:is\\s+)?(?:the\\s+)?latest\\s+(?:stable\\s+)?(?:release|version)",
+          "label": "stated as the latest release on the official page"
+        }
+      ],
+      "discoveryQueries": [
+        "Spring Boot latest stable release official release notes",
+        "site:repo.maven.apache.org/maven2/org/springframework/boot/spring-boot/maven-metadata.xml",
+        "site:spring.io/projects/spring-boot Spring Boot"
+      ]
     },
     {
       "id": "python",
@@ -88,7 +205,48 @@
         "release"
       ],
       "rejectUrlHints": [],
-      "scopedUrls": ["/downloads/release/"]
+      "scopedUrls": [
+        "/downloads/release/"
+      ],
+      "statements": [
+        {
+          "pattern": "(?:latest\\s+python(?:\\s+\\d+)?\\s+(?:release|version)|download\\s+the\\s+latest\\s+version)[^.!?]{0,260}?\\bPython\\s+(\\d+\\.\\d+\\.\\d+)\\b",
+          "label": "named as the latest release on the official downloads page"
+        },
+        {
+          "pattern": "\\bPython\\s+(\\d+\\.\\d+\\.\\d+)[^.!?]{0,180}?\\b(?:is\\s+)?(?:the\\s+)?latest\\s+python(?:\\s+\\d+)?\\s+(?:release|version)\\b",
+          "label": "named as the latest release on the official downloads page"
+        }
+      ],
+      "discoveryQueries": [
+        "Python latest stable release official downloads",
+        "site:python.org/downloads latest Python release",
+        "site:python.org/downloads Python 3 latest stable release"
+      ],
+      "resultScores": [
+        {
+          "url": "python.org/downloads",
+          "weight": 0.3
+        },
+        {
+          "text": "latest python",
+          "weight": 0.25
+        },
+        {
+          "url": "/ftp/",
+          "weight": -0.2
+        }
+      ],
+      "fetchScores": [
+        {
+          "url": "python.org/downloads",
+          "weight": 30
+        },
+        {
+          "url": "/ftp/",
+          "weight": -20
+        }
+      ]
     },
     {
       "id": "android",
@@ -117,7 +275,31 @@
       ],
       "scopedUrls": [],
       "wikipediaArticle": "Android (operating system)",
-      "releaseCadenceMonths": 12
+      "releaseCadenceMonths": 12,
+      "resultScores": [
+        {
+          "url": "/about/versions",
+          "weight": 0.4
+        },
+        {
+          "url": "/releases/",
+          "weight": 0.25
+        },
+        {
+          "title": "\\bandroid \\d{1,2}\\b",
+          "weight": 0.15
+        }
+      ],
+      "fetchScores": [
+        {
+          "url": "/about/versions",
+          "weight": 40
+        },
+        {
+          "url": "/releases/",
+          "weight": 25
+        }
+      ]
     },
     {
       "id": "windows",
@@ -364,19 +546,39 @@
       "docsHosts": [],
       "releaseUrlHints": [],
       "rejectUrlHints": [],
-      "scopedUrls": []
+      "scopedUrls": [],
+      "discoveryQueries": [
+        "C programming language latest ISO standard",
+        "ISO/IEC 9899 current C standard WG14",
+        "C standard revision history ISO/IEC 9899"
+      ],
+      "officialQuery": [
+        "site:iso.org/standard ISO/IEC 9899 Programming languages C"
+      ]
     },
     {
       "id": "emacs",
       "name": "Emacs",
       "subject": "\\b(?:gnu\\s+)?emacs\\b",
-      "extraSubjectWords": ["gnu"],
+      "extraSubjectWords": [
+        "gnu"
+      ],
       "answerVersion": "\\bEmacs\\s*(?:version\\s*)?v?(\\d+\\.\\d+(?:\\.\\d+)?)\\b",
       "evidenceProduct": "emacs",
-      "versionSources": ["gnu.org/software/emacs"],
-      "docsHosts": ["gnu.org/software/emacs/manual"],
-      "releaseUrlHints": ["software/emacs", "news", "release"],
-      "rejectUrlHints": ["manual"],
+      "versionSources": [
+        "gnu.org/software/emacs"
+      ],
+      "docsHosts": [
+        "gnu.org/software/emacs/manual"
+      ],
+      "releaseUrlHints": [
+        "software/emacs",
+        "news",
+        "release"
+      ],
+      "rejectUrlHints": [
+        "manual"
+      ],
       "scopedUrls": [],
       "officialQuery": "site:gnu.org/software/emacs Emacs releases"
     }

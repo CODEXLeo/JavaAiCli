@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 
 import com.java.ai.cli.json.JsonParser;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 public final class ResearchBudget {
 
@@ -497,9 +497,8 @@ public final class ResearchBudget {
 	}
 
 	/**
-	 * One search and one fetch to confirm a version a trusted page already stated,
-	 * granted once per question. 2026-11-25: Wikipedia's infobox said Android 17, but
-	 * fetching it used the last fetch, so no confirming report could be fetched.
+	 * One search and one fetch to confirm a version a trusted page already stated, granted once
+	 * per question. (D-17)
 	 */
 	public boolean grantConfirmation() {
 		if (confirmationGranted) {
@@ -510,18 +509,13 @@ public final class ResearchBudget {
 	}
 
 	/**
-	 * Two fetches and one search for the product's main Wikipedia article, granted
-	 * once per question: the direct fetch of the address in its profile, and a
-	 * search plus fetch if that address fails. 2026-11-25: both searches returned only "Android version
-	 * history", which has no "Latest release" infobox, never "Android (operating
-	 * system)", which has one.
+	 * Two fetches and one search for the product's main Wikipedia article, granted once per
+	 * question: the direct fetch of the address in its profile, and a search plus fetch if that
+	 * address fails. (D-18)
 	 */
 	/**
-	 * One search and two fetches to find a page that states a full birth date, granted
-	 * once per question. 2026-11-28 (OpenAI and Ollama Cloud): the model fetched the
-	 * "Netaji Jayanti" page and a government press release, both giving only "23
-	 * January", and the two fetches were gone before the Subhas Chandra Bose article in
-	 * the same results could be read.
+	 * One search and two fetches to find a page that states a full birth date, granted once per
+	 * question. (D-19)
 	 */
 	public boolean grantBirthDateLookup() {
 		if (birthDateLookupGranted) {
@@ -540,10 +534,9 @@ public final class ResearchBudget {
 	}
 
 	/**
-	 * One more search for this question, granted once, for the same reason as
-	 * {@link #grantExtraFetch()}: the model can spend both searches on queries that
-	 * return no official page ("Android official documentation", 2026-11-24), and
-	 * independent reports then need a search of their own.
+	 * One more search for this question, granted once, for the same reason as {@link
+	 * #grantExtraFetch()}: the model can spend both searches on queries that return no official
+	 * page, and independent reports then need a search of their own. (D-20)
 	 */
 	public boolean grantExtraSearch() {
 		if (extraSearches > 0) {

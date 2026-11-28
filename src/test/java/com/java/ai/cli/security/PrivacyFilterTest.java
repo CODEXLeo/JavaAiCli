@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import com.java.ai.cli.config.PrivacyConfig;
+import com.java.ai.cli.security.PrivacyConfig;
 
 class PrivacyFilterTest {
 

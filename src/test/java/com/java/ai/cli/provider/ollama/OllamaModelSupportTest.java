@@ -18,7 +18,7 @@ import com.java.ai.cli.model.Message;
 import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ModelStreamHandler;
 import com.java.ai.cli.model.ToolCall;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 

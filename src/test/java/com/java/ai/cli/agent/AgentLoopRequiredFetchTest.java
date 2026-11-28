@@ -1,5 +1,7 @@
 package com.java.ai.cli.agent;
 
+import com.java.ai.cli.tool.AgentContext;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,9 +22,9 @@ import com.java.ai.cli.model.ModelResponse;
 import com.java.ai.cli.model.ToolCall;
 import com.java.ai.cli.security.PrivacyFilter;
 import com.java.ai.cli.tool.Tool;
-import com.java.ai.cli.tool.ToolDefinition;
+import com.java.ai.cli.model.ToolDefinition;
 import com.java.ai.cli.tool.ToolRegistry;
-import com.java.ai.cli.tool.ToolResult;
+import com.java.ai.cli.model.ToolResult;
 
 class AgentLoopRequiredFetchTest {
 
@@ -279,7 +281,7 @@ class AgentLoopRequiredFetchTest {
 		AgentLoop loop = loop(model, new ToolRegistry(List.of(search, fetch)), 7);
 		List<Message> history = new ArrayList<>(List.of(Message.user("latest Java version")));
 		ModelResponse response = loop.run(history);
-		assertTrue(response.content().contains("JDK 26 as the latest release"), "The explicit current-feature-release statement should recover a deterministic answer. Response was: " + response.content());
+		assertTrue(response.content().startsWith("JDK 26 is the latest current release"), "The explicit current-feature-release statement should recover a deterministic answer. Response was: " + response.content());
 		assertFalse(response.content().contains("JDK 17.0.20.1"), "An old update-line patch must not be reported as the latest Java feature release.");
 	}
 
