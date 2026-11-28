@@ -94,6 +94,11 @@ final class ToolExecutor {
 			} else {
 				executedCallKeys.add(callKey);
 				ResearchBudget.Decision decision = researchBudget.reserve(toolCall);
+				if (!decision.allowed() && decision.reason().equals("fetch budget exhausted") && earnsReleasePageFetch(toolCall, conversationHistory, researchEnforcement)
+						&& researchBudget.grantExtraFetch()) {
+					AgentLog.debug("Iteration " + iteration + ": granted one more fetch for an official release page; the pages fetched so far did not establish the version");
+					decision = researchBudget.reserve(toolCall);
+				}
 				if (!decision.allowed()) {
 					if (searchCall && decision.reason().contains("duplicate")) {
 						duplicateSeen = true;
@@ -158,5 +163,31 @@ final class ToolExecutor {
 			return result.content();
 		}
 		return "Tool failed: " + result.content();
+	}
+
+	/**
+	 * The fetches went to pages that did not establish the version (a milestone post,
+	 * an old release's docs) and a later search returned the product's own release page.
+	 * One more fetch, once per question, for that page. (D-68)
+	 */
+	private static boolean earnsReleasePageFetch(ToolCall toolCall, List<Message> conversationHistory, ResearchEnforcementState researchEnforcement) {
+		if (!toolCall.name().equals("web_fetch")) {
+			return false;
+		}
+		String question = java.util.Objects.requireNonNullElse(researchEnforcement.question, "");
+		com.java.ai.cli.version.VersionSubject subject = com.java.ai.cli.version.VersionProfiles.detect(question);
+		if (!subject.isKnown() || !com.java.ai.cli.agent.question.QuestionClassifier.CURRENT_VERSION_REQUEST.matcher(question).matches()) {
+			return false;
+		}
+		String url;
+		try {
+			url = (String) com.java.ai.cli.json.JsonParser.parseObject(toolCall.argumentsJson()).get("url");
+		} catch (RuntimeException exception) {
+			return false;
+		}
+		if (url == null || !researchEnforcement.searchedUrls.contains(researchEnforcement.normalizeUrl(url)) || !subject.profile().isReleasePage(url) || subject.profile().isVersionScoped(url)) {
+			return false;
+		}
+		return com.java.ai.cli.version.StructuredVersionEvidence.best(subject, com.java.ai.cli.agent.evidence.FetchedPages.successfulFetchedPages(conversationHistory)).isEmpty();
 	}
 }

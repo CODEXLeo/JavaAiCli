@@ -65,18 +65,24 @@ class EvalTest {
 	}
 
 	/**
-	 * The CI check: every seed cassette replays without leaving its recording and
-	 * still grades correct. A change that alters how the application ranks, checks
-	 * or builds an answer from these pages fails here.
+	 * The CI check. Seed cassettes (scripted model) must replay correct and stay on
+	 * their recording. Recordings of real models must not regress: an answer that was
+	 * correct when recorded must still be correct; wrong and refused answers are
+	 * expected there and only reported. A change that alters how the application
+	 * ranks, checks or builds an answer from these pages fails here.
 	 */
 	@Test
 	void seedCassettesReplayCorrectly() throws IOException, URISyntaxException {
 		Path directory = Path.of(EvalTest.class.getClassLoader().getResource("eval-cassettes").toURI());
 		List<EvalRunner.Result> results = EvalRunner.replay(EvalCase.loadDefault(), directory, FACTORY);
-		assertTrue(results.size() >= 10, "cassettes found: " + results.size());
-		for (EvalRunner.Result result : results) {
+		List<EvalRunner.Result> seeds = results.stream().filter(r -> r.subject().equals("scripted")).toList();
+		assertTrue(seeds.size() >= 10, "seed cassettes found: " + seeds.size());
+		for (EvalRunner.Result result : seeds) {
 			assertEquals(Grade.CORRECT, result.grade(), result.evalCase().id() + ": " + result.answer() + " " + result.notes());
 			assertTrue(result.notes().isEmpty(), result.evalCase().id() + " left its recording: " + result.notes());
+		}
+		for (EvalRunner.Result result : results) {
+			assertFalse(result.regressed(), result.subject() + " " + result.evalCase().id() + " was correct when recorded: " + result.answer() + " " + result.notes());
 		}
 	}
 
@@ -98,6 +104,15 @@ class EvalTest {
 		assertEquals(first, second);
 		assertEquals(first, third);
 		assertFalse(reloaded.diverged(), reloaded.divergences().toString());
+	}
+
+	@Test
+	void onlyALostCorrectAnswerIsARegression() {
+		EvalCase python = evalCase("python-latest");
+		assertTrue(new EvalRunner.Result(python, "m", Grade.REFUSED, "", 0, List.of(), Grade.CORRECT).regressed());
+		assertFalse(new EvalRunner.Result(python, "m", Grade.CORRECT, "", 0, List.of(), Grade.REFUSED).regressed(), "an improvement");
+		assertFalse(new EvalRunner.Result(python, "m", Grade.WRONG, "", 0, List.of(), Grade.WRONG).regressed(), "still wrong, as recorded");
+		assertFalse(new EvalRunner.Result(python, "m", Grade.WRONG, "", 0, List.of(), null).regressed(), "no recorded grade");
 	}
 
 	@Test

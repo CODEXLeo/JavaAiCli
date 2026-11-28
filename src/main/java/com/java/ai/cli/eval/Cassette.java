@@ -51,6 +51,7 @@ public final class Cassette {
 	private final List<Map<String, Object>> toolDefinitions;
 	private final List<String> divergences = new ArrayList<>();
 	private List<String> recordedExpected = List.of();
+	private Grade recordedGrade;
 	private String recordedAsOf;
 
 	private Cassette(ModelInfo modelInfo, List<ModelResponse> modelResponses, Map<String, List<ToolResult>> toolResults, List<Map<String, Object>> toolDefinitions) {
@@ -76,6 +77,11 @@ public final class Cassette {
 	 */
 	public List<String> recordedExpected() {
 		return recordedExpected;
+	}
+
+	/** The grade the live run got, or null for an older cassette. */
+	public Grade recordedGrade() {
+		return recordedGrade;
 	}
 
 	public String recordedAsOf() {
@@ -287,6 +293,8 @@ public final class Cassette {
 		}
 		cassette.recordedExpected = List.copyOf(expected);
 		cassette.recordedAsOf = (String) root.get("expectedAsOf");
+		Object grade = root.get("grade");
+		cassette.recordedGrade = grade instanceof String name ? Grade.valueOf(name) : null;
 		return cassette;
 	}
 }

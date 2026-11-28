@@ -66,6 +66,11 @@ A cassette also stores the expected answers as they were when it was recorded, a
 
 Replays depend on today's date in one place: pages older than about a year count as stale. A cassette recorded long ago can therefore start to diverge or refuse; re-record it.
 
+## What CI checks
+
+- **Seed cassettes** (`scripted/`) must replay correct and stay on their recording.
+- **Recordings of real models** (`ollama-local/`, `ollama-cloud/`, `openai/`, ...) must not **regress**: an answer that was correct when recorded must still be correct. Their wrong and refused answers are expected and only reported; when a fix turns one into a correct answer, re-record it so it is protected too. `--fail-on-regression` applies the same rule from the command line, and CI uses it.
+
 ## The cassettes in the repository
 
 `src/test/resources/eval-cassettes/scripted/` holds seed cassettes made by `SeedCassettes` (under `src/test/java`): a scripted model searches the question, fetches the page and gives a short answer, while the tools return pages captured from real runs. They test the application's pipeline, not a model. `EvalTest.seedCassettesReplayCorrectly` replays them in every `mvn test`, and CI runs the replay report.

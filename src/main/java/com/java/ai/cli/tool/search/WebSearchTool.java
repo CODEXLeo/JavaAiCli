@@ -78,7 +78,7 @@ public final class WebSearchTool implements Tool {
 				      "type": "integer",
 				      "minimum": 1,
 				      "maximum": 20,
-				      "description": "Maximum number of search results."
+				      "description": "Maximum number of search results; values below the application's default are raised to it."
 				    }
 				  },
 				  "required": ["query"],
@@ -102,7 +102,11 @@ public final class WebSearchTool implements Tool {
 			if (requestedEngine != null && !ALLOWED_ENGINES.contains(requestedEngine.toLowerCase(Locale.ROOT))) {
 				throw new IllegalArgumentException("Unsupported search engine '" + requestedEngine + "'. Allowed engines: google, bing, searxng.");
 			}
-			int resultLimit = maxResults == null ? searchManager.defaultMaxResults() : maxResults;
+			/*
+			 * The model may ask for more results than the configured default, never fewer: with
+			 * one result, the official page is usually not among them. (D-66)
+			 */
+			int resultLimit = maxResults == null ? searchManager.defaultMaxResults() : Math.max(maxResults, searchManager.defaultMaxResults());
 			/*
 			 * Manual routing remains authoritative.
 			 *

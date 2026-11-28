@@ -35,6 +35,30 @@ class WebSearchToolTest {
 		assertTrue(result.content().contains("https://example.com"));
 	}
 
+	/** D-66: qwen2.5-coder:3b asked for one result on nearly every search of the 2026-11-28 evaluation. */
+	@Test
+	void theModelCanRaiseButNotLowerTheNumberOfResults() {
+		java.util.List<Integer> limits = new java.util.ArrayList<>();
+		SearchEngine recording = new SearchEngine() {
+
+			@Override
+			public String name() {
+				return "google";
+			}
+
+			@Override
+			public SearchResponse search(SearchRequest request) {
+				limits.add(request.maxResults());
+				return new SearchResponse(name(), request.query(), List.of(new SearchResult("Java 25", "https://example.com/java-25", "Java 25")));
+			}
+		};
+		WebSearchTool tool = new WebSearchTool(new SearchManager(List.of(recording), "google", 5));
+		tool.execute(new ToolCall("a", "web_search", "{\"query\":\"Java 25\",\"maxResults\":1}"));
+		tool.execute(new ToolCall("b", "web_search", "{\"query\":\"Java 25 notes\",\"maxResults\":10}"));
+		tool.execute(new ToolCall("c", "web_search", "{\"query\":\"Java 25 release\"}"));
+		assertEquals(List.of(5, 10, 5), limits);
+	}
+
 	@Test
 	void resultFieldsCannotInjectForgedUrlRecords() {
 		SearchEngine hostileEngine = new SearchEngine() {

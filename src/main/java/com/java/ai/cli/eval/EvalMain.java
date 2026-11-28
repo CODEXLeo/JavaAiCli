@@ -27,12 +27,14 @@ import com.java.ai.cli.tool.DefaultToolRegistry;
  * <pre>
  * live:    --models ollama-local,openai [--record DIR]
  * offline: --replay DIR
- * both:    [--questions FILE] [--only id,id] [--out FILE] [--fail-on-wrong]
+ * both:    [--questions FILE] [--only id,id] [--out FILE] [--fail-on-wrong] [--fail-on-regression]
  * </pre>
  *
  * The report is printed and written to {@code target/eval/} (or {@code --out}).
  * {@code --fail-on-wrong} exits with status 1 when any answer is wrong or
- * errors, for CI.
+ * errors. {@code --fail-on-regression} exits with status 1 when a replayed
+ * answer that was correct when recorded is no longer correct: the CI check for
+ * recordings of real models, whose wrong answers are expected.
  */
 public final class EvalMain {
 
@@ -73,12 +75,13 @@ public final class EvalMain {
 		System.out.println(report);
 		System.out.println("Report written to " + out);
 		boolean failed = results.stream().anyMatch(r -> r.grade() == Grade.WRONG || r.grade() == Grade.ERROR);
-		if (options.failOnWrong && failed) {
+		boolean regressed = results.stream().anyMatch(EvalRunner.Result::regressed);
+		if ((options.failOnWrong && failed) || (options.failOnRegression && regressed)) {
 			System.exit(1);
 		}
 	}
 
-	record Options(List<String> models, Path record, Path replay, Path questions, Set<String> only, Path out, boolean failOnWrong) {
+	record Options(List<String> models, Path record, Path replay, Path questions, Set<String> only, Path out, boolean failOnWrong, boolean failOnRegression) {
 
 		static Options parse(String[] args) {
 			List<String> models = List.of();
@@ -88,6 +91,7 @@ public final class EvalMain {
 			Set<String> only = Set.of();
 			Path out = null;
 			boolean failOnWrong = false;
+			boolean failOnRegression = false;
 			for (int i = 0; i < args.length; i++) {
 				String arg = args[i];
 				switch (arg) {
@@ -98,13 +102,14 @@ public final class EvalMain {
 				case "--only" -> only = Set.of(value(args, ++i, arg).split(","));
 				case "--out" -> out = Path.of(value(args, ++i, arg));
 				case "--fail-on-wrong" -> failOnWrong = true;
-				default -> throw new IllegalArgumentException("Unknown option " + arg + ". Options: --models a,b --record DIR --replay DIR --questions FILE --only id,id --out FILE --fail-on-wrong");
+				case "--fail-on-regression" -> failOnRegression = true;
+				default -> throw new IllegalArgumentException("Unknown option " + arg + ". Options: --models a,b --record DIR --replay DIR --questions FILE --only id,id --out FILE --fail-on-wrong --fail-on-regression");
 				}
 			}
 			if (replay != null && (record != null || !models.isEmpty())) {
 				throw new IllegalArgumentException("--replay runs offline; it cannot be combined with --models or --record");
 			}
-			return new Options(models, record, replay, questions, only, out, failOnWrong);
+			return new Options(models, record, replay, questions, only, out, failOnWrong, failOnRegression);
 		}
 
 		private static String value(String[] args, int index, String option) {

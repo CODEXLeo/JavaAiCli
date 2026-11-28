@@ -38,9 +38,18 @@ public final class EvalRunner {
 	 * @param subject the model the question ran on ("openai", "ollama-local")
 	 * @param notes   divergences from the recording, or the error message
 	 */
-	public record Result(EvalCase evalCase, String subject, Grade grade, String answer, long millis, List<String> notes) {
+	public record Result(EvalCase evalCase, String subject, Grade grade, String answer, long millis, List<String> notes, Grade recordedGrade) {
 		public Result {
 			notes = List.copyOf(notes);
+		}
+
+		public Result(EvalCase evalCase, String subject, Grade grade, String answer, long millis, List<String> notes) {
+			this(evalCase, subject, grade, answer, millis, notes, null);
+		}
+
+		/** A replay of an answer that was correct when recorded and is not correct now. */
+		public boolean regressed() {
+			return recordedGrade == Grade.CORRECT && grade != Grade.CORRECT;
 		}
 	}
 
@@ -94,7 +103,7 @@ public final class EvalRunner {
 					Cassette cassette = Cassette.load(file);
 					EvalCase graded = cassette.recordedExpected().isEmpty() ? evalCase : evalCase.withExpected(cassette.recordedExpected(), cassette.recordedAsOf());
 					String answer = factory.create(cassette.replayModel(), cassette.replayTools()).chat(evalCase.question());
-					results.add(new Result(graded, subject, Grade.of(graded, answer), answer, elapsed(start), cassette.divergences()));
+					results.add(new Result(graded, subject, Grade.of(graded, answer), answer, elapsed(start), cassette.divergences(), cassette.recordedGrade()));
 				} catch (IOException | RuntimeException exception) {
 					results.add(new Result(evalCase, subject, Grade.ERROR, "", elapsed(start), List.of(describe(exception))));
 				}
@@ -153,7 +162,8 @@ public final class EvalRunner {
 		if (!misses.isEmpty()) {
 			out.append("\n## Not correct\n\n");
 			for (Result miss : misses) {
-				out.append("- **").append(miss.subject()).append(" · ").append(miss.evalCase().id()).append("** (").append(miss.grade().name().toLowerCase(Locale.ROOT)).append("): ")
+				out.append("- **").append(miss.subject()).append(" · ").append(miss.evalCase().id()).append("** (").append(miss.grade().name().toLowerCase(Locale.ROOT))
+						.append(miss.regressed() ? "; REGRESSION, correct when recorded" : "").append("): ")
 						.append(oneLine(miss.answer(), 220));
 				miss.notes().forEach(note -> out.append(" — ").append(oneLine(note, 160)));
 				out.append('\n');

@@ -30,13 +30,14 @@ jobs:
           chmod +x mvnw
           ./mvnw -B -ntp test
 
-      # The evaluation question set against the recorded cassettes. Fails on any
-      # wrong answer, and keeps the report as a build artifact.
+      # The evaluation question set against the recorded cassettes. Fails when an
+      # answer that was correct when recorded is no longer correct (a regression);
+      # the report, with every model's misses, is kept as a build artifact.
       - name: Evaluation (offline replay)
         run: |
           ./mvnw -B -ntp -q compile exec:java \
             -Dexec.mainClass=com.java.ai.cli.eval.EvalMain \
-            -Dexec.args="--replay src/test/resources/eval-cassettes --out target/eval/replay-report.md --fail-on-wrong"
+            -Dexec.args="--replay src/test/resources/eval-cassettes --out target/eval/replay-report.md --fail-on-regression"
           cat target/eval/replay-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the evaluation report and test results

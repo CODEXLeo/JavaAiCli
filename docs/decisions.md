@@ -71,6 +71,10 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-63](#d-63) | 2026-11-28 | `ModelText` · `clean` | Model-specific markup (the citation markers of OpenAI's hosted web tool, wrapped in private-use… |
 | [D-64](#d-64) | 2026-11-28 | `WebFetchTool` · `extractedCopyWhenRefused` | When a fetch is blocked (HTTP 403) or returns a format this fetcher cannot read (such as a PDF), and the… |
 | [D-65](#d-65) | 2026-11-28 | `StructuredVersionEvidence` · `ISO_PUBLISHED` | ISO status words are recognised where a search API joined table cells ("Status: PublishedPublication date:… |
+| [D-66](#d-66) | 2026-11-28 | `WebSearchTool` · `execute` | The model may ask for more search results than the configured default, never fewer |
+| [D-67](#d-67) | 2026-11-28 | `LtsEvidence` · `LTS_LIST` | A sentence listing the LTS releases ("Java SE 8, 11, 17, 21, and 25 are LTS releases") states the latest LTS |
+| [D-68](#d-68) | 2026-11-28 | `ToolExecutor` · `earnsReleasePageFetch` | When the fetch budget is spent, no fetched page established the version, and a search returned the… |
+| [D-69](#d-69) | 2026-11-28 | `EvidenceAnswers` · `genericCurrentVersionResponse` | A page on the product's own site that its profile rejects as version evidence (a manual, API docs, an… |
 
 ## D-01
 
@@ -656,3 +660,39 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** ISO status words are recognised where a search API joined table cells ("Status: PublishedPublication date: 2024-10Stage: ..."): the word may end at a word boundary or where a capitalised word starts.
 
 **What happened.** In the 18:03 run of "C latest version", after D-64 the fetches of iso.org succeeded from Tavily's extracted copies, but the answer was still refused: Tavily's text runs the cells of ISO's "General information" table together, so "Status: Published" was followed by "Publication" with no space and the status rule (which required a word boundary) found no published edition.
+
+## D-66
+
+**Date:** 2026-11-28  
+**Where:** `WebSearchTool` · `execute` — `src/main/java/com/java/ai/cli/tool/search/WebSearchTool.java`
+
+**Rule.** The model may ask for more search results than the configured default, never fewer.
+
+**What happened.** In the 18:21 evaluation, qwen2.5-coder:3b sent "maxResults": 1 with nearly every search, so each search returned one result, usually a tutorial or blog rather than the official page. Java LTS, Python and Spring Boot were refused for want of an official URL, and Netaji's birth date for want of a reputable source.
+
+## D-67
+
+**Date:** 2026-11-28  
+**Where:** `LtsEvidence` · `LTS_LIST` — `src/main/java/com/java/ai/cli/version/LtsEvidence.java`
+
+**Rule.** A sentence listing the LTS releases ("Java SE 8, 11, 17, 21, and 25 are LTS releases") states the latest LTS: the highest listed version. A planned release in another sentence does not count.
+
+**What happened.** In the 18:23 evaluation, glm-5.3-flash fetched Oracle's Java SE Support Roadmap for "latest LTS java version". The page lists the LTS releases but has no "is the latest LTS release" sentence, so the LTS reader found nothing, and the model's right answer (Java 25) was refused over dates it added.
+
+## D-68
+
+**Date:** 2026-11-28  
+**Where:** `ToolExecutor` · `earnsReleasePageFetch` — `src/main/java/com/java/ai/cli/agent/ToolExecutor.java`
+
+**Rule.** When the fetch budget is spent, no fetched page established the version, and a search returned the product's own release page that is not about one release line, one more fetch is granted for that page, once per question.
+
+**What happened.** In the 18:24 evaluation, glm-5.3-flash spent both fetches for "Spring Boot latest version" on a 2025 milestone post and the 2.1.1 reference docs; its second search then returned the 4.2.0 announcement, and the fetch was refused as over budget.
+
+## D-69
+
+**Date:** 2026-11-28  
+**Where:** `EvidenceAnswers` · `genericCurrentVersionResponse` — `src/main/java/com/java/ai/cli/agent/answer/EvidenceAnswers.java`
+
+**Rule.** A page on the product's own site that its profile rejects as version evidence (a manual, API docs, an archive) is not used for an answer built from the fetched pages.
+
+**What happened.** In the 18:22 evaluation, the only page qwen2.5-coder:3b fetched for "Emacs latest version" was the FAQ of the development manual, which calls the development build "31.1.50" the current version. The answer built from it named 31.1.50; the final check refused it, and the turn ended before the official search.

@@ -379,6 +379,15 @@ public final class EvidenceAnswers {
 			if (SourceRanking.isVersionScopedFor(question, url)) {
 				continue;
 			}
+			/*
+			 * A page on the product's own site that its profile rejects as version evidence (a manual, API docs, an archive)
+			 * describes the version it was built from: the Emacs FAQ in the development manual calls the development build
+			 * "31.1.50" the current version. (D-69)
+			 */
+			VersionSubject pageSubject = VersionProfiles.detect(question);
+			if (pageSubject.isKnown() && pageSubject.profile().isRejected(url)) {
+				continue;
+			}
 			String version = GenericVersionEvidenceExtractor.extract(question, source);
 			if (version == null) {
 				continue;

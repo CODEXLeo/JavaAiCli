@@ -35,6 +35,16 @@ public final class LtsEvidence {
 			"(?is)(?<![\\d.])(\\d+(?:\\.\\d+)*)\\s+(?:\\(\\s*LTS\\s*\\)\\s+)?is\\s+(?:the\\s+|our\\s+)?(?:latest|current|newest|most\\s+recent)\\s+"
 					+ "(?:long[- ]term[- ]support|LTS)(?:\\s*\\(\\s*LTS\\s*\\))?\\s+(?:release|version)\\b");
 
+	/**
+	 * A list of the LTS releases, as Oracle's Java SE Support Roadmap states it: "Java
+	 * SE 8, 11, 17, 21, and 25 are LTS releases." The highest listed version is the
+	 * latest LTS. A planned release ("the next planned LTS release is Java 29") is a
+	 * different sentence and does not match. (D-67)
+	 */
+	private static final Pattern LTS_LIST = Pattern.compile("(?is)(?<![\\d.])(\\d+(?:\\.\\d+)*(?:\\s*,\\s*(?:and\\s+)?\\d+(?:\\.\\d+)*)+|\\d+(?:\\.\\d+)*\\s+and\\s+\\d+(?:\\.\\d+)*)"
+			+ "\\s+are\\s+(?:the\\s+)?(?:LTS|long[- ]term[- ]support)\\s+(?:releases|versions)\\b");
+	private static final Pattern LIST_VERSION = Pattern.compile("(?<![\\d.])\\d+(?:\\.\\d+)*");
+
 	/** One page's statement: the version and where it was read. */
 	public record Finding(String version, String url) {
 	}
@@ -62,6 +72,16 @@ public final class LtsEvidence {
 			String version = matcher.group(1);
 			if (best == null || StructuredVersionEvidence.compare(subject, version, best) > 0) {
 				best = version;
+			}
+		}
+		Matcher list = LTS_LIST.matcher(pageText);
+		while (list.find()) {
+			Matcher listed = LIST_VERSION.matcher(list.group(1));
+			while (listed.find()) {
+				String version = listed.group();
+				if (best == null || StructuredVersionEvidence.compare(subject, version, best) > 0) {
+					best = version;
+				}
 			}
 		}
 		return best == null ? Optional.empty() : Optional.of(new Finding(best, url));
