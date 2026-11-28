@@ -44,7 +44,8 @@ public final class WebFetchTool implements Tool {
 		this(Objects.requireNonNull(webClient, "webClient must not be null")::fetch, System::currentTimeMillis);
 	}
 
-	WebFetchTool(java.util.function.Function<String, WebFetchResult> fetcher, java.util.function.LongSupplier clockMillis) {
+	/** For tests: a fetcher in place of the network. */
+	public WebFetchTool(java.util.function.Function<String, WebFetchResult> fetcher, java.util.function.LongSupplier clockMillis) {
 		this.fetcher = Objects.requireNonNull(fetcher, "fetcher must not be null");
 		this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis must not be null");
 	}
@@ -123,11 +124,50 @@ public final class WebFetchTool implements Tool {
 		try {
 			Map<String, Object> arguments = JsonParser.parseObject(toolCall.argumentsJson());
 			String url = requiredString(arguments, "url");
-			WebFetchResult result = fetchOrReuse(url);
+			WebFetchResult result;
+			try {
+				result = fetchOrReuse(url);
+			} catch (RuntimeException exception) {
+				String copy = extractedCopyWhenRefused(url, safeMessage(exception));
+				if (copy != null) {
+					return ToolResult.success(toolCall.id(), name(), copy);
+				}
+				throw exception;
+			}
 			return ToolResult.success(toolCall.id(), name(), output(url, result));
 		} catch (RuntimeException exception) {
 			return ToolResult.failure(toolCall.id(), name(), safeMessage(exception));
 		}
+	}
+
+	private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("\\bHTTP (429|503)\\b");
+
+	/*
+	 * gnu.org, 2026-11-28 09:55: HTTP 429 to all three Emacs pages, before this
+	 * session had fetched any of them. The search API had read history.html for its
+	 * results; that copy is used, and the output says so.
+	 */
+	public static String extractedCopyWhenRefused(String url, String error) {
+		java.util.regex.Matcher refused = REFUSED.matcher(Objects.requireNonNullElse(error, ""));
+		if (!refused.find()) {
+			return null;
+		}
+		java.util.Optional<com.java.ai.cli.search.ExtractedPageText.Entry> copy = com.java.ai.cli.search.ExtractedPageText.find(url);
+		if (copy.isEmpty() || com.java.ai.cli.web.PageText.isUnreadable(copy.get().text())) {
+			return null;
+		}
+		com.java.ai.cli.search.ExtractedPageText.Entry entry = copy.get();
+		StringBuilder output = new StringBuilder();
+		output.append("URL: ").append(entry.url()).append('\n');
+		output.append("HTTP status: 200").append('\n');
+		output.append("Content-Type: text/plain").append('\n');
+		if (!entry.title().isBlank()) {
+			output.append("Title: ").append(entry.title()).append('\n');
+		}
+		output.append("Text-Source: ").append(entry.provider()).append("'s extracted copy of this page (the site answered HTTP ").append(refused.group(1))
+				.append(" to this fetch)").append('\n');
+		output.append('\n').append(entry.text());
+		return output.toString().trim();
 	}
 
 	/**

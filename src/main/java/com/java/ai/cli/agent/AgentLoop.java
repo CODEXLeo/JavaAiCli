@@ -1755,6 +1755,22 @@ public final class AgentLoop {
 		return " The page does not say when it was released.";
 	}
 
+	private static final Pattern TEXT_SOURCE = Pattern.compile("(?m)^Text-Source: (\\S+)'s extracted copy of this page \\((.+)\\)$");
+
+	/** Says when the answer was read from a search provider's copy, not from the site itself. */
+	static String copiedPageNote(String url, List<Map.Entry<String, String>> pages) {
+		for (Map.Entry<String, String> page : pages) {
+			if (!cleanSourceUrl(page.getKey()).replaceAll("/+$", "").equalsIgnoreCase(cleanSourceUrl(url).replaceAll("/+$", ""))) {
+				continue;
+			}
+			Matcher source = TEXT_SOURCE.matcher(page.getValue());
+			if (source.find() && source.group(2).startsWith("the site answered")) {
+				return " (Read from " + source.group(1) + "'s copy of the page: " + source.group(2) + ".)";
+			}
+		}
+		return "";
+	}
+
 	private ModelResponse structuredVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
 		VersionSubject subject = VersionProfiles.detect(question);
 		java.util.Optional<StructuredVersionEvidence.Finding> found = StructuredVersionEvidence.best(subject, successfulFetchedPages(history));
@@ -1764,7 +1780,8 @@ public final class AgentLoop {
 		StructuredVersionEvidence.Finding finding = found.get();
 		logDebug("Structured version evidence: " + finding.version() + " (" + finding.rule() + ") from " + finding.url());
 		String result = privacyFilter.filter(StructuredVersionEvidence.displayName(subject, finding.version()) + " is the latest current release, " + finding.rule() + "."
-				+ releaseDateNote(question, finding.version(), finding.url(), successfulFetchedPages(history)) + "\nSource: " + finding.url());
+				+ releaseDateNote(question, finding.version(), finding.url(), successfulFetchedPages(history)) + copiedPageNote(finding.url(), successfulFetchedPages(history)) + "\nSource: "
+				+ finding.url());
 		history.add(Message.assistant(result));
 		if (handler != null) {
 			handler.onText(result);
@@ -3118,6 +3135,10 @@ public final class AgentLoop {
 		if (topic == null || topic.isBlank()) {
 			topic = limitQuery(normalizeResearchQuestion(question));
 		}
+		String profiledTopic = profiledVersionTopic(question);
+		if (profiledTopic != null) {
+			topic = profiledTopic;
+		}
 		if (searchNumber <= 0) {
 			return topic;
 		}
@@ -3196,6 +3217,25 @@ public final class AgentLoop {
 	}
 
 	/** Products whose official page has its own recovery query (see buildRecoverySearchQuery). */
+	/*
+	 * 2026-11-28: "Android latest version release dtae" put the typo into every
+	 * recovery query, so the news search returned Android 15 and 16 pages; "... as per
+	 * Emacs download page?" searched the whole sentence. For a registered product the
+	 * recovery queries are built from its name instead of the user's wording.
+	 */
+	static String profiledVersionTopic(String question) {
+		String lower = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT);
+		if (!ResearchEnforcementState.CURRENT_VERSION_REQUEST.matcher(lower).matches() || LtsEvidence.isLtsQuestion(question)) {
+			return null;
+		}
+		VersionSubject subject = VersionProfiles.detect(question);
+		if (!subject.isKnown()) {
+			return null;
+		}
+		boolean dateAsked = RELEASE_DATE_QUESTION.matcher(question).find() || Pattern.compile("(?i)\\b(?:dat[ea]|dtae|daet|when)\\b").matcher(question).find();
+		return subject.profile().displayName() + " latest version" + (dateAsked ? " release date" : "");
+	}
+
 	private static boolean hasOfficialRecoveryQuery(String question) {
 		VersionSubject subject = VersionProfiles.detect(question);
 		return subject.is("java") || subject.is("c") || (subject.isKnown() && subject.profile().officialQuery() != null);

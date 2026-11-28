@@ -1,0 +1,18 @@
+Normalized search query: latest version as per Emacs download page
+Instruction wording was removed from the model-generated query.
+
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: latest version as per Emacs download page
+Results: 2
+
+1. Emacs - Free Software Directory
+URL: https://directory.fsf.org/emacs.html
+Snippet: version 30.2 (stable)   released on 14 August 2025 OpenPGP signature URL:  Accepts cryptocurrency donations. VCS Checkout Categories Licensing License Verified by Verified on Notes License Verified by Genium, ksiewicz Verified on 28 February 2025 Leaders and contributors Contact(s),Role Richard Stallman,co-maintainer Eli Zaretskii,co-maintainer Sean Whitton (Spwhitton),co-maintainer Stefan Kangas,co-maintainer Andrea Corallo,co-maintainer
+
+2. How to Install Emacs 30.2 on Windows 11 (2026) | Step-by-Step Guide
+URL: https://www.youtube.com/watch?v=aeHzjbfjASg&vl=en
+Snippet: Hi everyone, welcome to my channel. In this video, we will see how to install Emacs on Windows. To install Emacs, go to a browser and type Emacs download. Press enter. Click on the first link here. go to the Windows section and you can click on either the GNU mirror or GNU FTP server. So I'll click on the FTP server. So this will list all the EMAC versions. Click on the latest version. So I'm clicking on Emac 30 which is the latest. And here we have Emacs 30.1 and 30.2. So select the latest one [...] Visit the official Emacs download section and go to the Windows build section. Click on 'nearby GNU mirror' or 'main GNU FTP server' link. 2. Click on the latest Emacs Windows release 'emacs-XX/' (eg: emacs-30/). Look for a file named like 'emacs-30.2-installer.exe' (or whatever the latest version is at the time). These are the precompiled, signed Windows installers.  3. Click on it to download the installer to your PC. Step 2: Run the Installer [...] the latest one 30.2. And here click on the installer.exe to download. So I'm clicking on installer.exe. So this will download the installer.exe. So now the download of the .exe has started. It is around 74 MB. So let's wait for it to complete. So now the .exe download is complete. Go to the location where the .exe was downloaded and double click on it to install. Click on yes if you get a security prompt. Now click on next. Click on okay. You can keep the installation location as default and

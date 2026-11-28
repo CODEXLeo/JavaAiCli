@@ -260,8 +260,16 @@ public final class VersionProfiles {
 		return "";
 	}
 
+	/*
+	 * "What is the latest version as per Emacs download page?", 2026-11-28: the
+	 * subject came out as "per emacs", so no profile matched and none of the Emacs
+	 * steps ran. A leading "as per" / "according to" introduces the source, not the
+	 * product.
+	 */
+	private static final Pattern SOURCE_PHRASE = Pattern.compile("^(?:(?:as\\s+)?per|according\\s+to|based\\s+on|going\\s+by)\\s+(?:the\\s+)?");
+
 	private static String cleanSpan(String raw) {
-		String text = Objects.requireNonNullElse(raw, "").trim();
+		String text = SOURCE_PHRASE.matcher(Objects.requireNonNullElse(raw, "").trim()).replaceFirst("");
 		/* Leading prepositions are part of a filler phrase ("in python, ..."). */
 		Matcher cut = PREPOSITION.matcher(text);
 		while (cut.find()) {
