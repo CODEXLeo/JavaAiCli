@@ -339,10 +339,12 @@ public final class AiAgent {
 		System.out.println("  openai");
 
 		System.out.println();
-		System.out.println("Search engines:");
+		System.out.println("Search engines (default for /search):");
 		System.out.println("  google");
 		System.out.println("  bing");
+		System.out.println("  duckduckgo");
 		System.out.println("  searxng");
+		System.out.println("Tavily and Brave are tried first whenever their API keys are set.");
 
 		System.out.println();
 	}
