@@ -138,14 +138,23 @@ public final class WebFetchTool implements Tool {
 		}
 	}
 
-	private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("\\bHTTP (429|503)\\b");
+	private static final java.util.regex.Pattern REFUSED = java.util.regex.Pattern.compile("\\bHTTP (403|429|503)\\b");
+	private static final java.util.regex.Pattern UNREADABLE_TYPE = java.util.regex.Pattern.compile("Unsupported web content type: ([\\w.+-]+/[\\w.+-]+)");
 
 	/*
 	 * When the server refuses a fetch (HTTP 429/503) and the search API already extracted the page for its results, use that extracted copy and say so in the output. (D-48)
+	 * The same holds for a bot block (HTTP 403) and for a format this fetcher cannot read, such as a PDF. (D-64)
 	 */
 	public static String extractedCopyWhenRefused(String url, String error) {
-		java.util.regex.Matcher refused = REFUSED.matcher(Objects.requireNonNullElse(error, ""));
-		if (!refused.find()) {
+		String message = Objects.requireNonNullElse(error, "");
+		java.util.regex.Matcher refused = REFUSED.matcher(message);
+		java.util.regex.Matcher unreadable = UNREADABLE_TYPE.matcher(message);
+		String reason;
+		if (refused.find()) {
+			reason = "the site answered HTTP " + refused.group(1) + " to this fetch";
+		} else if (unreadable.find()) {
+			reason = "this fetcher cannot read " + unreadable.group(1);
+		} else {
 			return null;
 		}
 		java.util.Optional<com.java.ai.cli.search.ExtractedPageText.Entry> copy = com.java.ai.cli.search.ExtractedPageText.find(url);
@@ -160,8 +169,7 @@ public final class WebFetchTool implements Tool {
 		if (!entry.title().isBlank()) {
 			output.append("Title: ").append(entry.title()).append('\n');
 		}
-		output.append("Text-Source: ").append(entry.provider()).append("'s extracted copy of this page (the site answered HTTP ").append(refused.group(1))
-				.append(" to this fetch)").append('\n');
+		output.append("Text-Source: ").append(entry.provider()).append("'s extracted copy of this page (").append(reason).append(")").append('\n');
 		output.append('\n').append(entry.text());
 		return output.toString().trim();
 	}

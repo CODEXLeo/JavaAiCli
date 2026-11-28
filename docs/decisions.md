@@ -69,6 +69,8 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-61](#d-61) | 2026-11-26 | `WebClient` · `retriedAfterTooManyRequests` | Wait as asked (at most 8 s, 3 s when the server does not say) and ask once more |
 | [D-62](#d-62) | 2026-11-28 | `ToolExecutor` · `executeToolCalls` | A fetch blocked because the URL is on a site the question cannot trust (not a biographical source for a… |
 | [D-63](#d-63) | 2026-11-28 | `ModelText` · `clean` | Model-specific markup (the citation markers of OpenAI's hosted web tool, wrapped in private-use… |
+| [D-64](#d-64) | 2026-11-28 | `WebFetchTool` · `extractedCopyWhenRefused` | When a fetch is blocked (HTTP 403) or returns a format this fetcher cannot read (such as a PDF), and the… |
+| [D-65](#d-65) | 2026-11-28 | `StructuredVersionEvidence` · `ISO_PUBLISHED` | ISO status words are recognised where a search API joined table cells ("Status: PublishedPublication date:… |
 
 ## D-01
 
@@ -636,3 +638,21 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** Model-specific markup (the citation markers of OpenAI's hosted web tool, wrapped in private-use characters) is removed from every model response before any check reads it, and private-use characters are dropped from streamed chunks.
 
 **What happened.** In the 17:04 run with gpt-6-luna, "Who won the FIFA World Cup 2026?" ended "... in the final on 19 July 2026. citeturn?": the model emitted its own web-tool citation marker although it had used this application's tools, and the terminal showed the private-use characters as "?". The application already appends a source list generated from the fetched pages.
+
+## D-64
+
+**Date:** 2026-11-28  
+**Where:** `WebFetchTool` · `extractedCopyWhenRefused` — `src/main/java/com/java/ai/cli/tool/search/WebFetchTool.java`
+
+**Rule.** When a fetch is blocked (HTTP 403) or returns a format this fetcher cannot read (such as a PDF), and the search API already extracted that same URL, use the extracted copy, labelled with its provider and the reason, as for HTTP 429/503 (D-48).
+
+**What happened.** In the 17:58 run of "C latest version" with gpt-6-luna, iso.org answered HTTP 403 to both fetches and the other official result, WG14's N3220, was a PDF. No fetch succeeded, so the answer was refused, although Tavily had already extracted the ISO page, which states "Status: Published", edition 5, 2024-10, and that ISO/IEC 9899:2018 is withdrawn.
+
+## D-65
+
+**Date:** 2026-11-28  
+**Where:** `StructuredVersionEvidence` · `ISO_PUBLISHED` — `src/main/java/com/java/ai/cli/version/StructuredVersionEvidence.java`
+
+**Rule.** ISO status words are recognised where a search API joined table cells ("Status: PublishedPublication date: 2024-10Stage: ..."): the word may end at a word boundary or where a capitalised word starts.
+
+**What happened.** In the 18:03 run of "C latest version", after D-64 the fetches of iso.org succeeded from Tavily's extracted copies, but the answer was still refused: Tavily's text runs the cells of ISO's "General information" table together, so "Status: Published" was followed by "Publication" with no space and the status rule (which required a word boundary) found no published edition.

@@ -74,8 +74,12 @@ public final class StructuredVersionEvidence {
 	private static final Pattern LATEST_PATH = Pattern.compile("(?i)^https?://[^/?#]+(?:/[^?#]*)?/latest/?(?:[?#].*)?$");
 	private static final Pattern TITLE_LINE = Pattern.compile("(?m)^Title:\\s*(.+)$");
 	private static final Pattern ISO_C_EDITION_TITLE = Pattern.compile("(?i)^ISO/IEC\\s*9899\\s*:\\s*(\\d{4})(?!\\s*/)");
-	private static final Pattern ISO_PUBLISHED = Pattern.compile("(?i)\\bstatus\\b\\W{0,5}published\\b|\\bpublished\\s*\\(\\s*edition\\b");
-	private static final Pattern ISO_WITHDRAWN_STATUS = Pattern.compile("(?i)\\bstatus\\b\\W{0,5}withdrawn\\b");
+	/*
+	 * Search APIs join the cells of ISO's "General information" table: "Status: PublishedPublication date: 2024-10Stage: ...". So the status word may end
+	 * at a word boundary or where a capitalised word starts (case-sensitive, so "publishedx" still does not count). (D-65)
+	 */
+	private static final Pattern ISO_PUBLISHED = Pattern.compile("(?i:\\bstatus\\b\\W{0,5}published)(?:\\b|(?=[A-Z]))|(?i:\\bpublished\\s*\\(\\s*edition\\b)");
+	private static final Pattern ISO_WITHDRAWN_STATUS = Pattern.compile("(?i:\\bstatus\\b\\W{0,5}withdrawn)(?:\\b|(?=[A-Z]))");
 	/** ISO/IEC 9899 publication year to the name programmers use. */
 	private static final Map<String, String> C_REVISIONS = Map.of("1990", "C90", "1999", "C99", "2011", "C11", "2018", "C17", "2024", "C23");
 
