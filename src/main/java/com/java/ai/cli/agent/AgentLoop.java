@@ -1438,8 +1438,14 @@ public final class AgentLoop {
 
 	private void recoverBirthDateEvidence(String question, List<Message> conversationHistory, Set<String> executedCallKeys, int iteration, ResearchBudget researchBudget,
 			ResearchFailureState researchFailureState, ResearchEnforcementState researchEnforcement, int turnStartIndex) {
-		if (researchBudget.fetchCount() >= researchBudget.maxFetches() || !context.allowsTool("web_fetch") || !toolRegistry.contains("web_fetch")) {
+		if (!context.allowsTool("web_fetch") || !toolRegistry.contains("web_fetch")) {
 			return;
+		}
+		if (researchBudget.fetchCount() >= researchBudget.maxFetches()) {
+			if (!researchBudget.grantBirthDateLookup()) {
+				return;
+			}
+			logDebug("Birth-date recovery: the fetched pages lack a full birth date and the fetches are spent; allowing one more search and two fetches");
 		}
 		fetchTrustedBirthDateCandidates(question, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, turnStartIndex);
 		if (ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))
@@ -1481,8 +1487,14 @@ public final class AgentLoop {
 				.filter(url -> ResearchAnswerGuard.isTrustedBirthDateSourceUrl(researchEnforcement.originalSearchedUrls.getOrDefault(url, url)))
 				.sorted(Comparator.comparingInt((String url) -> birthDateUrlPriority(question, url)).reversed()).toList();
 		for (String candidateUrl : candidates) {
-			if (researchBudget.fetchCount() >= researchBudget.maxFetches() || ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))) {
+			if (ResearchAnswerGuard.hasSupportedBirthDate(question, currentTurnHistory(conversationHistory, turnStartIndex))) {
 				return;
+			}
+			if (researchBudget.fetchCount() >= researchBudget.maxFetches()) {
+				if (!researchBudget.grantBirthDateLookup()) {
+					return;
+				}
+				logDebug("Birth-date recovery: the fetched pages lack a full birth date and the fetches are spent; allowing one more search and two fetches");
 			}
 			String exactUrl = researchEnforcement.originalSearchedUrls.getOrDefault(candidateUrl, candidateUrl);
 			ToolCall fetchCall = new ToolCall("birth-date-evidence-fetch-" + iteration + "-" + researchBudget.fetchCount(), "web_fetch", "{\"url\":\"" + escapeJson(exactUrl) + "\"}");
@@ -1520,6 +1532,13 @@ public final class AgentLoop {
 			score -= 15;
 		if (lower.contains("facebook.com") || lower.contains("instagram.com") || lower.contains("x.com/") || lower.contains("twitter.com/"))
 			score -= 100;
+		/*
+		 * Netaji, 2026-11-28: the "Netaji Jayanti" article and a PIB press release about
+		 * "Parakram Diwas" outranked the Subhas Chandra Bose article. Pages about a
+		 * celebration of the person give the day, not the year.
+		 */
+		if (lower.matches(".*(?:jayanti|diwas|divas|_day\\b|-day\\b|anniversary|festival|celebrat|holiday|pressrelease|press-release|/product/).*"))
+			score -= 35;
 		String subject = Objects.requireNonNullElse(question, "").toLowerCase(Locale.ROOT)
 				.replaceAll("(?i)\\b(?:birthday|birth\\s+date|date\\s+of\\s+birth|when|was|were|is|born|the|of|please|what|exact|correct)\\b", " ").replaceAll("[^a-z0-9]+", " ").trim();
 		for (String token : subject.split("\\s+")) {
@@ -3087,6 +3106,16 @@ public final class AgentLoop {
 	}
 
 	private boolean searchQueryMatchesQuestion(String question, String query) {
+		/*
+		 * "Springbot latest version", 2026-11-28: the model corrected the typo and
+		 * searched "Spring Boot ...", which shares no word with the question, so its
+		 * query was replaced by the typo and every engine returned unrelated pages. A
+		 * query naming the product the question was recognized as is on topic.
+		 */
+		VersionSubject subject = VersionProfiles.detect(question);
+		if (subject.isKnown() && namesProduct(query, subject.profile().displayName())) {
+			return true;
+		}
 		List<String> questionTokens = researchTopicTokens(question);
 		if (questionTokens.isEmpty()) {
 			return true;
@@ -3098,6 +3127,12 @@ public final class AgentLoop {
 		long overlap = questionTokens.stream().filter(queryTokens::contains).distinct().count();
 		int requiredOverlap = Math.max(1, (int) Math.ceil(questionTokens.size() * 0.5));
 		return overlap >= requiredOverlap;
+	}
+
+	static boolean namesProduct(String query, String displayName) {
+		String compactQuery = Objects.requireNonNullElse(query, "").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "");
+		String compactName = Objects.requireNonNullElse(displayName, "").toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)", "").replaceAll("[^\\p{L}\\p{N}]+", "");
+		return compactName.length() >= 2 && compactQuery.contains(compactName);
 	}
 
 	private List<String> researchTopicTokens(String value) {

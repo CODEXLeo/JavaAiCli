@@ -179,6 +179,10 @@ public final class VersionProfiles {
 		if (best != null) {
 			return new VersionSubject(best, span);
 		}
+		VersionProfile misspelled = misspelledProfile(span);
+		if (misspelled != null) {
+			return new VersionSubject(misspelled, span);
+		}
 		String product = Arrays.stream(span.split(" ")).filter(token -> !NUMERIC_TOKEN.matcher(token).matches()).reduce((left, right) -> left + " " + right).orElse(span);
 		return new VersionSubject(null, product);
 	}
@@ -287,6 +291,65 @@ public final class VersionProfiles {
 			}
 		}
 		return String.join(" ", kept);
+	}
+
+	/*
+	 * "Springbot latest version" and "Latest Springbioot version", 2026-11-28: no
+	 * profile matched, so none of the Spring Boot steps ran. The subject, letters
+	 * only, may differ from a profile's name by one letter (two for names of nine or
+	 * more letters): a wrong, missing, extra or swapped letter. Names under five
+	 * letters (Go, Rust, Java) are not matched this way, and the first letter must
+	 * agree, so "locker" is not Docker.
+	 */
+	static VersionProfile misspelledProfile(String span) {
+		String subject = Arrays.stream(Objects.requireNonNullElse(span, "").split(" ")).filter(token -> !NUMERIC_TOKEN.matcher(token).matches() && !FILLER.contains(token))
+				.reduce("", String::concat).replaceAll("[^\\p{L}\\p{N}]+", "");
+		if (subject.length() < 5) {
+			return null;
+		}
+		VersionProfile best = null;
+		int bestDistance = Integer.MAX_VALUE;
+		boolean tie = false;
+		for (VersionProfile profile : all()) {
+			String name = profile.displayName().toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)", "").replaceAll("[^\\p{L}\\p{N}]+", "");
+			if (name.length() < 5 || name.charAt(0) != subject.charAt(0)) {
+				continue;
+			}
+			int allowed = name.length() >= 9 ? 2 : 1;
+			int distance = editDistance(subject, name);
+			if (distance > allowed) {
+				continue;
+			}
+			if (distance < bestDistance) {
+				best = profile;
+				bestDistance = distance;
+				tie = false;
+			} else if (distance == bestDistance) {
+				tie = true;
+			}
+		}
+		return tie ? null : best;
+	}
+
+	/** Optimal string alignment distance: insertions, deletions, substitutions and adjacent swaps. */
+	static int editDistance(String a, String b) {
+		int[][] d = new int[a.length() + 1][b.length() + 1];
+		for (int i = 0; i <= a.length(); i++) {
+			d[i][0] = i;
+		}
+		for (int j = 0; j <= b.length(); j++) {
+			d[0][j] = j;
+		}
+		for (int i = 1; i <= a.length(); i++) {
+			for (int j = 1; j <= b.length(); j++) {
+				int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+				d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost);
+				if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) {
+					d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+				}
+			}
+		}
+		return d[a.length()][b.length()];
 	}
 
 	private static boolean coversSpan(VersionProfile profile, String span) {

@@ -1,0 +1,11 @@
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: Spring Boot latest version release
+Results: 1
+
+1. Spring blog: Releases
+URL: https://spring.io/blog/category/releases
+Snippet: Read more →#### Spring Boot 4.1.2 available now On behalf of the team and everyone who has contributed, I'm happy to announce that Spring Boot 4.1.2 has been released and is now available from Maven… Moritz Halbritter·October 23, 2026 Read more →#### Spring Boot 4.2.0-RC1 available now On behalf of the team and everyone who has contributed, I'm happy to announce that Spring Boot 4.2.0-RC1 has been released and is now available from… Moritz Halbritter·October 23, 2026 [...] Read more →#### Spring AI 2.1.0-RC1 and 2.0.2 Available Now On behalf of the Spring AI team and everyone who has contributed, I'm happy to announce that Spring AI 2.1.0-RC1 and 2.0.2 have been released and are… Eric Bottard·October 23, 2026 Read more →#### Spring Boot 4.0.9 available now On behalf of the team and everyone who has contributed, I'm happy to announce that Spring Boot 4.0.9 has been released and is now available from Maven… Moritz Halbritter·October 23, 2026 [...] On behalf of the team and everyone who has contributed, I'm happy to announce that Spring Boot 4.2.0-RC2 has been released and is now available from… Moritz Halbritter·November 06, 2026 Read more →#### Spring Cloud 2026.0.0-RC2 (aka Paddington) Has Been Released On behalf of the community, I am pleased to announce that the Release Candidate 2 (RC2) of the Spring Cloud 2026.0.0-RC2 Release Train is available… Ryan Baxter·November 05, 2026

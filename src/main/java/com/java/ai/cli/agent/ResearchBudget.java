@@ -34,6 +34,7 @@ public final class ResearchBudget {
 	private int extraSearches;
 	private boolean confirmationGranted;
 	private boolean wikipediaLookupGranted;
+	private boolean birthDateLookupGranted;
 	/** Every fetch the budget allowed, including refunded unreadable ones. */
 	private int fetchAttempts;
 	private static final Pattern RESULT_COUNT = Pattern.compile("(?im)^Results:\\s*(\\d+)\\s*$");
@@ -488,11 +489,11 @@ public final class ResearchBudget {
 
 	/** MAX_FETCHES plus a granted extra fetch, if any. */
 	public int maxFetches() {
-		return MAX_FETCHES + extraFetches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 2 : 0);
+		return MAX_FETCHES + extraFetches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 2 : 0) + (birthDateLookupGranted ? 2 : 0);
 	}
 
 	public int maxSearches() {
-		return MAX_SEARCHES + extraSearches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 1 : 0);
+		return MAX_SEARCHES + extraSearches + (confirmationGranted ? 1 : 0) + (wikipediaLookupGranted ? 1 : 0) + (birthDateLookupGranted ? 1 : 0);
 	}
 
 	/**
@@ -515,6 +516,21 @@ public final class ResearchBudget {
 	 * history", which has no "Latest release" infobox, never "Android (operating
 	 * system)", which has one.
 	 */
+	/**
+	 * One search and two fetches to find a page that states a full birth date, granted
+	 * once per question. 2026-11-28 (OpenAI and Ollama Cloud): the model fetched the
+	 * "Netaji Jayanti" page and a government press release, both giving only "23
+	 * January", and the two fetches were gone before the Subhas Chandra Bose article in
+	 * the same results could be read.
+	 */
+	public boolean grantBirthDateLookup() {
+		if (birthDateLookupGranted) {
+			return false;
+		}
+		birthDateLookupGranted = true;
+		return true;
+	}
+
 	public boolean grantWikipediaLookup() {
 		if (wikipediaLookupGranted) {
 			return false;
