@@ -6,7 +6,7 @@
 
 ## The two-minute version
 
-1. **Problem.** Small local models are cheap and private but unreliable on facts: asked for the latest Java, qwen2.5-coder:3b answered from 2023 memory and cited URLs it never opened.
+1. **Problem.** Small local models cost nothing per question and need no model vendor, but they are unreliable on facts: asked for the latest Java, qwen2.5-coder:3b answered from 2023 memory and cited URLs it never opened.
 2. **Approach.** Treat the model as an untrusted component. It proposes searches, fetches and answers; the application checks each one against explicit rules and the evidence fetched in this turn, and fails closed with "I couldn't verify" when the evidence is missing.
 3. **Architecture.** Layered: entry points, the agent loop, pure rule packages (classify, query, evidence, answer), infrastructure (search engines, web client, tools, providers), core types. An architecture test enforces the dependency direction on every build.
 4. **Generalization.** Product knowledge is data: 16 product profiles in JSON (official sites, the sentences official pages use, ranking rules) and trusted-site lists in a second JSON file. Adding a product is a JSON edit plus a replay test.
@@ -68,7 +68,20 @@ The point to make: the small model's score came up by changing the application, 
 I wanted to own the control loop. The interesting part of this project is the policy between the model and the tools (what may be fetched, when research is finished, whether an answer is supported), and a framework's agent loop would hide exactly that. The provider clients are small: one HTTP call each, with streaming and tool-call parsing. With a framework, the policy would sit in its interceptor or advisor hooks; the rules themselves would not change.
 
 **Why not use a bigger model and skip all the rules?**
-Two reasons. Cost and privacy: the local model runs on a 4 GB laptop GPU with no API bill. And a bigger model does not remove the problem, only makes it rarer: any model can state a version released after its training as if it knew. The checks run for every provider; the evaluation shows what each model gets right with them.
+Two reasons. Cost and independence: the local model runs on a 4 GB laptop GPU with no per-token bill and keeps working when cloud credits run out. And a bigger model does not remove the problem, only makes it rarer: any model can state a version released after its training as if it knew. The checks run for every provider; the evaluation shows what each model gets right with them.
+
+**Why would anyone use this instead of ChatGPT, Claude or Gemini?**
+An individual should not; for everyday questions those products are better. This is not a competitor to them, it is what you build when you are the one shipping an LLM feature and have to answer for its correctness. Four things a hosted chat product does not give you:
+- **Control over when it refuses.** The rules for what counts as evidence are in code I own, so "I couldn't verify" is a designed outcome, not the model's mood.
+- **An audit trail.** Every answer lists the pages actually fetched, and the run can be recorded and replayed: which search, which page, why that answer.
+- **Regression testing.** A change to a prompt, a model or a rule is checked against recorded runs in CI. With a hosted assistant, a silent model update can change answers and nothing tells you.
+- **Model choice.** The same checks run on a free local 3B model, a cloud open model and GPT-class models, and the evaluation says what each gets right. A team can pick the cheapest model that passes.
+
+**Why not just search Google with history turned off?**
+Google gives you links; you still read the pages and decide which one is official and current. That reading is exactly the part this automates and checks: it picks the official release page, reads the version from its structure, and refuses when the pages disagree or are stale. For one question a day, Google is fine. The point is the reading step done reliably and testably, which is what a product needs.
+
+**It uses a local model, but it still needs the internet. So what is local about it?**
+The model is local; the knowledge source is pluggable. Facts that change have to come from somewhere, so the agent never trusts the model's memory for them. Today the source is web search, so search queries do go to the search API and pages are fetched from their sites: the conversation and the reasoning stay on the machine, the research does not. Inside a company, `web_search` and `web_fetch` would point at the internal search (for example Elasticsearch over the wiki) instead. The evidence rules do not depend on where the pages come from, so the whole system would then run inside the network with no internet at all. Questions that need no research already run fully offline.
 
 **How do you stop hallucinated URLs?**
 A fetch is allowed only for a URL that a search returned this turn, that the user typed, or that a product profile names. Anything else is blocked, with a message telling the model to fetch from the results. Sources in the final answer are generated from the pages actually fetched, not taken from the model's text.
@@ -111,6 +124,8 @@ Each rule came from a real failure, and the generalization pass removed the prod
 - Much of the classification is regular expressions in English. It is fast and testable, but brittle with phrasing it has not seen.
 - The claim check is lexical (see above).
 - The scraped search engines are fragile. Tavily or Brave keys make research reliable.
+- Research needs the internet, and search queries go to the search API: the model is local, the research is not. Keeping research inside a network means pointing the two tools at an internal search.
+- For a person asking everyday questions, ChatGPT, Claude or Gemini are better tools. The value here is the checked, recorded, testable answer path, for whoever has to ship and stand behind an LLM feature.
 - The question set is small (14 questions), and grading is by pattern: it checks that the expected value is in the answer, not that the rest of the answer is true. A local answer that gave the right day for India's Independence Day but wrongly said it marked the birth of the Republic would pass.
 - Expected answers go stale: a new release makes a live run grade the new, correct answer as wrong until the question set is updated (Rust 1.100.1 did, one day after the set was written).
 - `AgentLoop` is still the largest class, at about 1,250 lines.
