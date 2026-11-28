@@ -86,16 +86,22 @@ public final class GenericVersionEvidenceExtractor {
 	 */
 	private static String extractExplicitVersion(String clause) {
 		Matcher latestFirst = LATEST_THEN_VERSION.matcher(clause);
-		if (latestFirst.find()) {
-			return latestFirst.group(1);
+		while (latestFirst.find()) {
+			if (!isYearOfADate(clause, latestFirst.start(1), latestFirst.group(1))) {
+				return latestFirst.group(1);
+			}
 		}
 		Matcher versionFirst = VERSION_THEN_LATEST.matcher(clause);
-		if (versionFirst.find()) {
-			return versionFirst.group(1);
+		while (versionFirst.find()) {
+			if (!isYearOfADate(clause, versionFirst.start(1), versionFirst.group(1))) {
+				return versionFirst.group(1);
+			}
 		}
 		Matcher productFirst = LATEST_PRODUCT_VERSION.matcher(clause);
-		if (productFirst.find()) {
-			return productFirst.group(2);
+		while (productFirst.find()) {
+			if (!isYearOfADate(clause, productFirst.start(2), productFirst.group(2))) {
+				return productFirst.group(2);
+			}
 		}
 		/*
 		 * Handle declarations such as:
@@ -121,6 +127,24 @@ public final class GenericVersionEvidenceExtractor {
 		 * Do not fall back to the first arbitrary number on a page.
 		 */
 		return null;
+	}
+
+	private static final Pattern MONTH = Pattern.compile("(?i)(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?");
+	private static final Pattern DATE_BEFORE_YEAR = Pattern
+			.compile("(?i)(?:\\b" + MONTH.pattern() + "\\s+\\d{1,2}(?:st|nd|rd|th)?,?|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+" + MONTH.pattern() + ",?|\\b" + MONTH.pattern() + ",?)\\s*$");
+
+	/*
+	 * developer.android.com/latest-updates, 2026-11-27: "Stable Android 16 June 10,
+	 * 2025 The latest version of Android is available" gave "Android 2025". A year
+	 * that ends a date is not a version; year-named releases (Windows Server 2025)
+	 * are not preceded by a month.
+	 */
+	static boolean isYearOfADate(String clause, int start, String candidate) {
+		if (candidate == null || !candidate.matches("(?:19|20)\\d{2}")) {
+			return false;
+		}
+		String before = clause.substring(Math.max(0, start - 24), start);
+		return DATE_BEFORE_YEAR.matcher(before).find();
 	}
 
 	private static boolean mentionsRequestedProduct(String requestedProduct, String clause) {

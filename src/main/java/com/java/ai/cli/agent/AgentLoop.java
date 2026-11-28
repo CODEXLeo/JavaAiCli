@@ -1715,6 +1715,46 @@ public final class AgentLoop {
 	 * current release in a sentence. See {@link StructuredVersionEvidence}. The
 	 * highest version across all fetched official pages wins.
 	 */
+	private static final Pattern RELEASE_DATE_QUESTION = Pattern.compile("(?i)\\brelease\\s+date\\b|\\breleased\\b|\\bwhen\\b.*\\brelease");
+	private static final String MONTH_NAME = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
+	private static final Pattern PAGE_DATE = Pattern.compile("(?i)\\b(?:(?:19|20)\\d{2}-\\d{2}-\\d{2}|" + MONTH_NAME + "\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+(?:19|20)\\d{2}|\\d{1,2}\\s+" + MONTH_NAME
+			+ ",?\\s+(?:19|20)\\d{2})\\b");
+
+	/*
+	 * "Emacs latest version release date", 2026-11-27: the answer gave the version and
+	 * dropped the date, though the history page says "2026-08-24 - Emacs 31.1 released".
+	 * The date is taken only from the same page, written next to that version.
+	 */
+	static String releaseDateNote(String question, String version, String url, List<Map.Entry<String, String>> pages) {
+		if (version == null || !RELEASE_DATE_QUESTION.matcher(Objects.requireNonNullElse(question, "")).find()) {
+			return "";
+		}
+		Pattern versionPattern = Pattern.compile("(?<![\\d.])" + Pattern.quote(version) + "(?![\\d]|\\.\\d)");
+		for (Map.Entry<String, String> page : pages) {
+			if (!cleanSourceUrl(page.getKey()).replaceAll("/+$", "").equalsIgnoreCase(cleanSourceUrl(url).replaceAll("/+$", ""))) {
+				continue;
+			}
+			String text = page.getValue();
+			String best = null;
+			int bestDistance = Integer.MAX_VALUE;
+			Matcher mention = versionPattern.matcher(text);
+			while (mention.find()) {
+				int from = Math.max(0, mention.start() - 40);
+				int to = Math.min(text.length(), mention.end() + 40);
+				Matcher date = PAGE_DATE.matcher(text).region(from, to);
+				while (date.find()) {
+					int distance = date.end() <= mention.start() ? mention.start() - date.end() : date.start() - mention.end();
+					if (distance >= 0 && distance < bestDistance) {
+						bestDistance = distance;
+						best = date.group();
+					}
+				}
+			}
+			return best != null ? " It was released on " + best + ", according to the same page." : " The page does not say when it was released.";
+		}
+		return " The page does not say when it was released.";
+	}
+
 	private ModelResponse structuredVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
 		VersionSubject subject = VersionProfiles.detect(question);
 		java.util.Optional<StructuredVersionEvidence.Finding> found = StructuredVersionEvidence.best(subject, successfulFetchedPages(history));
@@ -1723,7 +1763,8 @@ public final class AgentLoop {
 		}
 		StructuredVersionEvidence.Finding finding = found.get();
 		logDebug("Structured version evidence: " + finding.version() + " (" + finding.rule() + ") from " + finding.url());
-		String result = privacyFilter.filter(StructuredVersionEvidence.displayName(subject, finding.version()) + " is the latest current release, " + finding.rule() + ".\nSource: " + finding.url());
+		String result = privacyFilter.filter(StructuredVersionEvidence.displayName(subject, finding.version()) + " is the latest current release, " + finding.rule() + "."
+				+ releaseDateNote(question, finding.version(), finding.url(), successfulFetchedPages(history)) + "\nSource: " + finding.url());
 		history.add(Message.assistant(result));
 		if (handler != null) {
 			handler.onText(result);

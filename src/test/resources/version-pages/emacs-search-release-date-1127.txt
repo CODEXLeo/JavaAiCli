@@ -1,0 +1,15 @@
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: Emacs latest version release date
+Results: 2
+
+1. Emacs - Free Software Directory
+URL: https://directory.fsf.org/emacs.html
+Snippet: version 30.2 (stable)   released on 14 August 2025 OpenPGP signature URL:  Accepts cryptocurrency donations. VCS Checkout Categories Licensing License Verified by Verified on Notes License Verified by Genium, ksiewicz Verified on 28 February 2025 Leaders and contributors Contact(s),Role Richard Stallman,co-maintainer Eli Zaretskii,co-maintainer Sean Whitton (Spwhitton),co-maintainer Stefan Kangas,co-maintainer Andrea Corallo,co-maintainer
+
+2. GNU Emacs Release History
+URL: https://www.gnu.org/software/emacs/history.html
+Snippet: GNU Emacs Release History ![ \[image of the head    of a GNU\] ]( 2026-08-24 - Emacs 31.1 released 2025-08-14 - Emacs 30.2 released 2025-02-23 - Emacs 30.1 released 2024-06-22 - Emacs 29.4 released 2024-03-24 - Emacs 29.3 released 2024-01-18 - Emacs 29.2 released 2023-07-30 - Emacs 29.1 released 2022-09-12 - Emacs 28.2 released 2022-04-04 - Emacs 28.1 released 2021-03-25 - Emacs 27.2 released 2020-08-10 - Emacs 27.1 released 2019-08-28 - Emacs 26.3 released 2019-04-12 - Emacs 26.2 released [...] 2018-05-28 - Emacs 26.1 released 2017-09-11 - Emacs 25.3 released 2017-04-21 - Emacs 25.2 released 2016-09-17 - Emacs 25.1 released 2015-04-10 - Emacs 24.5 released 2014-10-20 - Emacs 24.4 released 2013-03-11 - Emacs 24.3 released 2012-08-27 - Emacs 24.2 released 2012-06-10 - Emacs 24.1 released 2012-01-29 - Emacs 23.4 released 2011-03-10 - Emacs 23.3 released 2010-05-08 - Emacs 23.2 released 2009-07-29 - Emacs 23.1 released 2008-09-05 - Emacs 22.3 released 2008-03-26 - Emacs 22.2 released [...] 2007-06-02 - Emacs 22.1 released 2005-02-17 - Emacs 21.4a released (Emacs 21.4 with an updated notice in etc/PROBLEMS) 2005-02-06 - Emacs 21.4 released 2003-03-24 - Emacs 21.3 released 2002-03-18 - Emacs 21.2 released 2001-10-28 - Emacs 21.1 released 2000-06-13 - Emacs 20.7 released 2000-02-15 - Emacs 20.6 released 1999-12-04 - Emacs 20.5 released 1999-07-12 - Emacs 20.4 released 1998-08-19 - Emacs 20.3 released 1997-09-19 - Emacs 20.2 released 1997-09-15 - Emacs 20.1 released

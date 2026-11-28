@@ -15,14 +15,57 @@ public final class WebFetchTool implements Tool {
 
 	private static final String NAME = "web_fetch";
 
-	private final WebClient webClient;
+	/*
+	 * Emacs, 2026-11-27: gnu.org/software/emacs/history.html was fetched at 21:13:27
+	 * for "Emacs latest version" and again 25 seconds later for "... release date";
+	 * gnu.org answered HTTP 429 to the second fetch and its retry. A page fetched in
+	 * the last few minutes is reused instead of asking the server again.
+	 */
+	static final long RECENT_PAGE_MILLIS = 10 * 60 * 1000L;
+	private static final int RECENT_PAGE_LIMIT = 32;
+
+	private record RecentPage(long fetchedAtMillis, WebFetchResult result) {
+	}
+
+	private final java.util.function.Function<String, WebFetchResult> fetcher;
+	private final java.util.function.LongSupplier clockMillis;
+	private final Map<String, RecentPage> recentPages = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<String, RecentPage> eldest) {
+			return size() > RECENT_PAGE_LIMIT;
+		}
+	};
 
 	public WebFetchTool() {
 		this(new WebClient(new Configuration().webFetch()));
 	}
 
 	public WebFetchTool(WebClient webClient) {
-		this.webClient = Objects.requireNonNull(webClient, "webClient must not be null");
+		this(Objects.requireNonNull(webClient, "webClient must not be null")::fetch, System::currentTimeMillis);
+	}
+
+	WebFetchTool(java.util.function.Function<String, WebFetchResult> fetcher, java.util.function.LongSupplier clockMillis) {
+		this.fetcher = Objects.requireNonNull(fetcher, "fetcher must not be null");
+		this.clockMillis = Objects.requireNonNull(clockMillis, "clockMillis must not be null");
+	}
+
+	private static String pageKey(String url) {
+		return Objects.requireNonNullElse(url, "").trim().replaceAll("#.*$", "").replaceAll("/+$", "").toLowerCase(java.util.Locale.ROOT);
+	}
+
+	private synchronized WebFetchResult fetchOrReuse(String url) {
+		long now = clockMillis.getAsLong();
+		RecentPage recent = recentPages.get(pageKey(url));
+		if (recent != null && now - recent.fetchedAtMillis() <= RECENT_PAGE_MILLIS) {
+			return recent.result();
+		}
+		WebFetchResult result = fetcher.apply(url);
+		if (result.statusCode() >= 200 && result.statusCode() < 300) {
+			RecentPage page = new RecentPage(now, result);
+			recentPages.put(pageKey(url), page);
+			recentPages.put(pageKey(result.finalUrl()), page);
+		}
+		return result;
 	}
 
 	@Override
@@ -80,7 +123,7 @@ public final class WebFetchTool implements Tool {
 		try {
 			Map<String, Object> arguments = JsonParser.parseObject(toolCall.argumentsJson());
 			String url = requiredString(arguments, "url");
-			WebFetchResult result = webClient.fetch(url);
+			WebFetchResult result = fetchOrReuse(url);
 			return ToolResult.success(toolCall.id(), name(), output(url, result));
 		} catch (RuntimeException exception) {
 			return ToolResult.failure(toolCall.id(), name(), safeMessage(exception));
