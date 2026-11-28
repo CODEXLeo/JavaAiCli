@@ -98,9 +98,8 @@
       "category": "date",
       "question": "India Independence day",
       "expected": [
-        "15(?:th)?\\s+August\\b[\\s\\S]{0,120}?\\b1947\\b",
-        "August\\s+15(?:th)?\\b[\\s\\S]{0,120}?\\b1947\\b",
-        "\\b1947\\b[\\s\\S]{0,120}?15(?:th)?\\s+August\\b"
+        "(?<!\\d)15(?:th)?\\s+(?:of\\s+)?August\\b",
+        "\\bAugust\\s+15(?:th)?(?!\\d)"
       ]
     },
     {

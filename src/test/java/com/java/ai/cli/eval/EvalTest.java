@@ -47,6 +47,9 @@ class EvalTest {
 		assertEquals(Grade.CORRECT, Grade.of(evalCase("india-independence"),
 				"India\u2019s Independence Day is celebrated on **15 August**. India became independent in **1947**."));
 		assertEquals(Grade.WRONG, Grade.of(evalCase("india-independence"), "India's Independence Day is 26 January 1950."));
+		// The 2026-11-28 21:18 run (openai): the question asks for the day; the year is not required.
+		assertEquals(Grade.CORRECT, Grade.of(evalCase("india-independence"), "India\u2019s Independence Day is celebrated on **15 August** each year."));
+		assertEquals(Grade.WRONG, Grade.of(evalCase("india-independence"), "It is celebrated on 115 August."), "not a date");
 	}
 
 	/**
