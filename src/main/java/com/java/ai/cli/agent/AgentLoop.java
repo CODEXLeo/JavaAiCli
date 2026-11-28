@@ -1771,6 +1771,43 @@ public final class AgentLoop {
 		return "";
 	}
 
+	static boolean asksForReleaseDate(String question) {
+		String text = Objects.requireNonNullElse(question, "");
+		return RELEASE_DATE_QUESTION.matcher(text).find() || Pattern.compile("(?i)\\b(?:dat[ea]|dtae|daet)\\b").matcher(text).find();
+	}
+
+	/*
+	 * "Android latest version release date", 2026-11-28: the answer rested on news
+	 * reports and gave no date, though Wikipedia's version history, fetched in the same
+	 * turn, says "Android 17 is the current version of Android, released on June 16,
+	 * 2026". Only an explicit statement counts: the infobox's latest-release date, or
+	 * "<product> <version> is the current/latest version ... released on <date>" on a
+	 * trusted page. A nearby date is not enough: news articles about a release are full
+	 * of beta dates.
+	 */
+	static String reportsReleaseDateNote(String question, VersionSubject subject, String version, List<Map.Entry<String, String>> pages) {
+		if (!asksForReleaseDate(question) || version == null) {
+			return "";
+		}
+		String name = Pattern.quote(StructuredVersionEvidence.displayName(subject, version)).replace(" ", "\\E\\s+\\Q");
+		Pattern statement = Pattern.compile("(?i)\\b" + name + "(?![\\d.])\\s+is\\s+the\\s+(?:current|latest)(?:\\s+stable)?\\s+(?:version|release)\\b[^.]{0,60}?\\breleased\\s+(?:on\\s+)?(" + PAGE_DATE.pattern().substring(4) + ")");
+		for (Map.Entry<String, String> page : pages) {
+			if (!com.java.ai.cli.version.IndependentReports.isTrusted(page.getKey())) {
+				continue;
+			}
+			java.util.Optional<com.java.ai.cli.version.IndependentReports.InfoboxRelease> infobox = com.java.ai.cli.version.IndependentReports.wikipediaLatestRelease(subject, page.getKey(),
+					page.getValue());
+			if (infobox.isPresent() && version.equals(infobox.get().version()) && infobox.get().date() != null && !infobox.get().date().isBlank()) {
+				return " It was released on " + infobox.get().date() + ", according to " + VersionProfiles.registrableDomain(page.getKey()) + ".";
+			}
+			Matcher stated = statement.matcher(page.getValue());
+			if (stated.find()) {
+				return " It was released on " + stated.group(1) + ", according to " + VersionProfiles.registrableDomain(page.getKey()) + ".";
+			}
+		}
+		return " The fetched pages do not state its release date.";
+	}
+
 	private ModelResponse structuredVersionResponse(String question, List<Message> history, ModelStreamHandler handler) {
 		VersionSubject subject = VersionProfiles.detect(question);
 		java.util.Optional<StructuredVersionEvidence.Finding> found = StructuredVersionEvidence.best(subject, successfulFetchedPages(history));
@@ -1805,6 +1842,7 @@ public final class AgentLoop {
 		StringBuilder result = new StringBuilder(StructuredVersionEvidence.displayName(subject, finding.version()))
 				.append(" is the latest stable release according to independent reports (").append(com.java.ai.cli.version.IndependentReports.domains(finding))
 				.append("); the official pages fetched did not state the current version themselves.");
+		result.append(reportsReleaseDateNote(question, subject, finding.version(), successfulFetchedPages(history)));
 		for (String url : finding.urls()) {
 			result.append("\nSource: ").append(url);
 		}

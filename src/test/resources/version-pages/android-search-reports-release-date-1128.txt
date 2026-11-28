@@ -1,0 +1,30 @@
+Normalized search query: site:9to5google.com site:androidauthority.com site:androidpolice.com site:androidcentral.com site:theverge.com site:xda-developers.com Android latest version release date stable release
+Instruction wording was removed from the model-generated query.
+
+Primary search engine: google
+Fallback search engine: tavily
+Fallback used: yes
+
+Search engine: tavily
+Query: site:9to5google.com site:androidauthority.com site:androidpolice.com site:androidcentral.com site:theverge.com site:xda-developers.com Android latest version release date stable release
+Results: 5
+
+1. Android 17 release date: The next major update is coming soon! (Updated) - Android Authority
+URL: https://www.androidauthority.com/android-17-release-date-3639790
+Snippet: Google hasn’t yet shared the exact date for the stable release of Android 17. However, Google refers to Android 17’s release with the “26Q2” tag, indicating a release between April and June this year. [...] Original article, February 11, 2026 (01:00 PM ET): It’s been a long wait this year since we did not have Developer Previews, but Google is finally releasing Android 17 Beta 1. This marks the first step towards the upcoming Android 17 platform update, if you don’t count the Canary release channel. Google has changed Android’s release timeline over the past years, so if you were wondering, here’s when the stable Android 17 release will arrive. When is the stable Android 17 release date? [...] Android 17’s main stable release (26Q2) is what OEMs will usually base their own skins on. Google will keep updating the platform as usual, and you can expect Android 17 QPR1 (26Q3), QPR2 (26Q4), and QPR3 (27Q1) releases for Pixel phones in the coming months, once Android 17’s stable update is released for them.
+
+2. Android 16: Confirmed features for 2025's Android platform update
+URL: https://www.androidauthority.com/android-16-features-3484159
+Snippet: When Android 16’s release timeline was officially announced, Google only gave vague windows for release. Still, aligning with this schedule, Android 16 reached the Platform Stability milestone with its Beta 3 release in March 2025, while the Beta 4 release in April 2025 is its second Platform Stability release. Finally, Android 16 was released in its stable form on June 10, 2025, marking the culmination of this release cycle. [...] Best daily deals Get 10% off the Soulog Sense AI recorder Affiliate links on Android Authority may earn us a commission. Learn more. Android 16: Confirmed features, codename, leaks, release date, and everything else we know so far Android 16 has been out in the stable branch for a while now, and here's everything new that you will find in the update! By Dec 20, 2025 — 4:15 AM ET • • [...] Mishaal Rahman / Android Authority The notification’s title will explain that “your time zone changed,” and the body will include exactly what time zone you’re now in. This Time zone change notification went live in July 2025 Android Canary release, and was graduated to stable release with the Android 16 QPR2 stable release. Graphical app support in the Linux Terminal
+
+3. Android 17: Everything you need to know | Android Central
+URL: https://www.androidcentral.com/apps-software/android-os/android-17
+Snippet: Android 17: Everything you need to know Features Harish Jonnalagadda Here's a look at all the updates in Android 17. The Android 17 logo on a Nothing Phone 3 Follow us Google rolled out the initial Android 17 beta in February, and we got the Beta 3 build at the end of March, followed by Beta 4 in April, and the QPR1 Beta 2 build in May. Google showed off plenty of new features coming to Android at The Android Show ahead of I/O, and on June 16, it rolled out the stable version of Android 17. [...] Google switched up its Android strategy with Android 16; instead of releasing the stable build at the end of Q3 or early Q4, it introduced the release in Q2. Ostensibly, this is to ensure that devices launching in the fall — including the Pixel 10 and Galaxy Z Fold 7 — debut with the latest Android build instead of getting the update later in the year.
+
+4. Android 17: Official features and leaked features that didn't arrive
+URL: https://www.androidauthority.com/android-17-3561251
+Snippet: February 26, 2026: Beta 2 March 26, 2026: Beta 3 (Platform Stability) April 16, 2026: Beta 4 June 1, 2026: Beta 4.1 June 16, 2026: Stable release Android 17 QPR1 release milestones April 22, 2026: QPR1 Beta 1 May 6, 2026: QPR1 Beta 2 May 19, 2026: QPR1 Beta 3 June 10, 2026: QPR1 Beta 4 June 23, 2026: QPR1 Beta 5 July 1, 2026: QPR1 Beta 6 (Platform Stability) July 15, 2026: QPR1 Beta 7 July 31, 2026: QPR1 Beta 8 August 12, 2026: QPR1 Beta 9 September 15, 2026: Stable release [...] For Android 17, Google continues on the path it set for itself with Android 16, with a major SDK release in Q2 2026 and a minor SDK release in Q4 2026. The Android 17 stable release (major SDK release for Q2 2026) finally arrived on June 16, 2026, alongside the June 2026 Pixel Drop. If Google’s patterns hold, we can expect Android 17 QPR2 (minor SDK release for Q4 2026) to arrive sometime in December alongside the December 2026 Pixel Drop. Android 17 release milestones February 13, 2026: Beta 1 [...] The notification’s title will say “Your time zone changed,” and the body will include the exact time zone you’re now in. This Time zone change notification went live in the July 2025 Android Canary release and was graduated to the stable release with the Android 16 QPR2 stable release. Updated UI for sideloading apps
+
+5. When will my phone get Android 16? | Android Central
+URL: https://www.androidcentral.com/phones/when-will-my-phone-get-android-16
+Snippet: Android 16 is here sooner than ever before; the stable release is available for Google Pixel devices as of June 10, 2025. There's a good reason for this: with the debut of the Pixels pushed up, Google wanted to have the latest Android version ready before it announces hardware, and as a result, we got Android 16 betas just a month after the stable Android 15 release.

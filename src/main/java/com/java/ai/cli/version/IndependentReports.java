@@ -46,7 +46,15 @@ public final class IndependentReports {
 	private static final Pattern NOT_STABLE_BEFORE = Pattern.compile(
 			"(?i)\\b(?:beta|preview|developer|upcoming|future|next|rumou?red|leaked|hit|hits|hitting|reach|reaches|reaching|ready|ahead\\s+of|before|until|awaiting|expected|expecting|coming|toward|towards|prepares?|preparing)\\W{1,3}(?:\\w+\\W+){0,2}$");
 	/** A news article about a pre-release build reports that build, not the current stable release. */
-	private static final Pattern PRE_RELEASE_TITLE = Pattern.compile("(?im)^Title:.*\\b(?:beta|preview|canary|qpr\\d*|release\\s+candidate|rc\\d+|developer\\s+build)\\b");
+	private static final Pattern PRE_RELEASE_TITLE = Pattern
+			.compile("(?im)^Title:.*\\b(?:beta|preview|canary|qpr\\d*|release\\s+candidate|rc\\d+|developer\\s+build|coming\\s+soon|what\\s+to\\s+expect|rumou?rs?|leaks?)\\b");
+	/*
+	 * 2026-11-28: Android Authority's "Android 17 release date: The next major update
+	 * is coming soon!" (February 2026, about Beta 1) was counted as confirming stable
+	 * Android 17 from "here's when the stable Android 17 release will arrive".
+	 */
+	private static final Pattern FUTURE_AFTER = Pattern.compile("(?i)^\\W{0,3}(?:(?:release|update|build|version)\\s+)?(?:will|would|should|is\\s+(?:expected|due|coming|scheduled|set))\\b");
+	private static final Pattern WHEN_BEFORE = Pattern.compile("(?i)\\bwhen\\b\\W+(?:\\w+\\W+){0,3}$");
 
 	private IndependentReports() {
 	}
@@ -90,7 +98,7 @@ public final class IndependentReports {
 			while (matcher.find()) {
 				String after = pageText.substring(matcher.end(1), Math.min(pageText.length(), matcher.end(1) + 60));
 				String before = pageText.substring(Math.max(0, matcher.start() - 40), matcher.start());
-				if (NOT_STABLE_AFTER.matcher(after).find() || NOT_STABLE_BEFORE.matcher(before).find()) {
+				if (NOT_STABLE_AFTER.matcher(after).find() || NOT_STABLE_BEFORE.matcher(before).find() || FUTURE_AFTER.matcher(after).find() || WHEN_BEFORE.matcher(before).find()) {
 					continue;
 				}
 				String version = matcher.group(1);
