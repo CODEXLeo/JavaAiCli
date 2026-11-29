@@ -895,10 +895,8 @@ public final class SearchManager {
 		normalized = normalized.replaceAll("(?i)\\bfifas?\\b", "fifa");
 		normalized = normalized.replaceAll("(?i)\\bfifa['’]s\\b", "fifa");
 		normalized = normalized.replaceAll("(?i)\\bworldcup\\b", "world cup");
-		// Search operators and their domains are query syntax, not topic keywords.
-		normalized = normalized.replaceAll("(?i)(?:^|\\s)-?site\\s*:\\s*\\S+", " ");
-		normalized = normalized.replaceAll("(?i)https?://\\S+", " ");
-		normalized = normalized.replaceAll("(?i)\\b(?:[a-z0-9-]+\\.)+(?:com|org|net|edu|gov|io|dev)\\b", " ");
+		// Search operators and their domains are query syntax, not topic keywords (D-77: shared with the intent filter).
+		normalized = SearchQueryNormalizer.withoutOperators(normalized);
 		var matcher = TOKEN_PATTERN.matcher(normalizeText(normalized));
 		Set<String> tokens = new LinkedHashSet<>();
 		while (matcher.find()) {

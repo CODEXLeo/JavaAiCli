@@ -180,12 +180,25 @@ public final class SearchQueryNormalizer {
 			boolean institutionPage = hasToken(searchable, "university") || hasToken(searchable, "college") || hasToken(searchable, "admissions") || hasToken(searchable, "campus");
 			return !institutionPage && (hasToken(searchable, "netaji") || fullNameMatches);
 		}
-		return subjectTokens.stream().allMatch(token -> hasToken(searchable, token));
+		// "APJ" names A. P. J. Abdul Kalam, as in the other two name checks (D-75).
+		return subjectTokens.stream().allMatch(token -> hasToken(searchable, token) || com.java.ai.cli.source.NameMatching.containsName(searchable, token));
+	}
+
+	/**
+	 * The query without search operators and domains: "site:en.wikipedia.org Ada Lovelace born" is about Ada Lovelace, not
+	 * about "site", "en", "wikipedia" and "org". Both relevance filters (this class and SearchManager) use it. (D-77)
+	 */
+	public static String withoutOperators(String query) {
+		String text = Objects.requireNonNullElse(query, "");
+		text = text.replaceAll("(?i)(?:^|\\s)-?(?:site|inurl|intitle|filetype)\\s*:\\s*\\S+", " ");
+		text = text.replaceAll("(?i)https?://\\S+", " ");
+		text = text.replaceAll("(?i)\\b(?:[a-z0-9-]+\\.)+(?:com|org|net|edu|gov|io|dev|in|uk|ca)\\b", " ");
+		return text.replaceAll("\\s+", " ").trim();
 	}
 
 	private static List<String> subjectTokens(String query) {
 		LinkedHashSet<String> tokens = new LinkedHashSet<>();
-		var matcher = TOKEN.matcher(Objects.requireNonNullElse(query, "").toLowerCase(Locale.ROOT));
+		var matcher = TOKEN.matcher(withoutOperators(query).toLowerCase(Locale.ROOT));
 		while (matcher.find()) {
 			String token = matcher.group();
 			if (token.length() >= 2 && !BIRTH_INTENT_WORDS.contains(token) && !QUERY_NOISE_WORDS.contains(token)) {

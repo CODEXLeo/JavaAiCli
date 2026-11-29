@@ -82,6 +82,7 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-74](#d-74) | 2026-11-29 | `VersionOwner` · `belongsToAnotherName` | A version written right after another name, optionally with "language", "runtime", "plugin", "compiler",… |
 | [D-75](#d-75) | 2026-11-29 | `NameMatching` · `containsName` | A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the… |
 | [D-76](#d-76) | 2026-11-29 | `AgentLoop` · `recoverRequiredResearch` | When a birth-date question ends research with no page fetched, the reference-site search and its trusted… |
+| [D-77](#d-77) | 2026-11-29 | `SearchQueryNormalizer` · `withoutOperators` | Search operators (site:, inurl:, intitle:, filetype:), URLs and domains are removed from a query before… |
 
 ## D-01
 
@@ -766,3 +767,12 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** When a birth-date question ends research with no page fetched, the reference-site search and its trusted fetches (D-23) run before the turn gives up; they used to run only after a successful fetch.
 
 **What happened.** In the third 2026-11-29 held-out run, "When was Ada Lovelace born?" was refused by glm-5.3-flash and gpt-6-luna. Tavily returned fandom.com, kiddle.co, adacore.com and medium.com; the fetch of the first was blocked as untrusted, and the turn ended "no reputable source was successfully fetched" with one of its two searches unused. It had passed the run before only because that search also returned Wikipedia.
+
+## D-77
+
+**Date:** 2026-11-29  
+**Where:** `SearchQueryNormalizer` · `withoutOperators` — `src/main/java/com/java/ai/cli/search/SearchQueryNormalizer.java`
+
+**Rule.** Search operators (site:, inurl:, intitle:, filetype:), URLs and domains are removed from a query before its words are compared with results; the search tool's birth-date filter and SearchManager's relevance filter share this one function.
+
+**What happened.** After D-76, the reference-site search "site:en.wikipedia.org Ada Lovelace born" ran, Tavily found 5 results, and the birth-date filter in the search tool dropped all of them: it required the words "site", "en" and "org" in each result. SearchManager already stripped operators; this second filter did not, so every site: search for a birth date had come back empty. The D-76 test had passed because it scripted the search tool's output and so skipped this filter.
