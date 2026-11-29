@@ -143,7 +143,9 @@ public final class StructuredVersionEvidence {
 		if (history.isPresent()) {
 			return history;
 		}
-		return labelledOrDatedRelease(url, pageText);
+		/* Without the product's name beside it, the page itself must be one that can only be about this product. (D-78) */
+		boolean ownPage = subject.isKnown() ? subject.profile().isOwnReleaseSite(url) : !VersionProfile.isCommunityHost(url);
+		return ownPage ? labelledOrDatedRelease(url, pageText) : Optional.empty();
 	}
 
 	/** The highest version found across several pages, or empty. */

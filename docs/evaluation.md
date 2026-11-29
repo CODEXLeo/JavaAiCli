@@ -24,6 +24,27 @@ Second live run, the same day: **ollama-local 14, ollama-cloud 16, openai 16 of 
 
 Third live run: **ollama-local 16, ollama-cloud 16, openai 15 of 17, 0 wrong**; Abdul Kalam and the Java typo now pass on every model. Ada Lovelace, right in the run before, was refused by two models: this time the search returned no trusted reference at all, and the reference-site search only ran after a successful fetch (D-76). Search results differ from run to run, so one live run can pass by luck; that is why each fix also gets a test built from the recorded failure. The first D-76 test scripted the search tool's output and so skipped the filter that was actually dropping the results (D-77): a test must run the real component that failed. Because the misses are now known, this set has become a development set too, and a fresh held-out set is needed for the next unbiased score.
 
+### Second held-out set
+
+`src/main/resources/eval/heldout-2-questions.json`: 17 questions written on 2026-11-29 after the fixes above and not used to make them: Docker (also with a typo), PostgreSQL and Git (no product profile), Microsoft's CEO (no dedicated checker), four birth dates, two event dates, four plain facts and two questions that need no research. PostgreSQL 19.0 had been released ten days earlier, so model memory and most pages said 18.
+
+2026-11-29, its one run, reported as it came out:
+
+| Model | Correct | Refused | Wrong |
+|---|---:|---:|---:|
+| qwen2.5-coder:3b (local) | 10 | 4 | 3 |
+| glm-5.3-flash (Ollama Cloud) | 15 | 2 | 0 |
+| gpt-6-luna (OpenAI) | 15 | 0 | 2 |
+
+Every model got Git, Microsoft's CEO, all four birth dates (including "C V Raman" without dots), Canada, *Pride and Prejudice*, the percentage and the Python function. The two larger models also got PostgreSQL 19.0.
+
+The five wrong answers, investigated as the rule requires:
+
+- **gpt-6-luna, Docker (2):** "Docker 26.1.1" from a Docker forum thread and "Docker 5.8.1" from the Docker Compose releases page. Both came from D-70, a rule added that morning: it read versions without the product's name beside them on any page the profile counted as official, and the profile counted every docker.com subdomain and every repository of the Docker organisation. The final guard uses the same rule, so it did not catch them. Fixed in D-78; the lesson is that a check sharing its rule with the code it checks fails with it.
+- **qwen2.5-coder:3b, Apollo 11, the 2011 final, penicillin (3):** not false facts but no answer at all: the reply was a tool call written as text, returned with the source list. Fixed in D-79.
+
+The refusals (Docker on two models, PostgreSQL and Everest on the local model) are recorded and not chased. The score above stays as the honest result; this set is now a development set, and the next unbiased score needs a third.
+
 ## Grades
 
 | Grade | Meaning |

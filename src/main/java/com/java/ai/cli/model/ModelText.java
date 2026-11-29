@@ -57,4 +57,17 @@ public final class ModelText {
 		String cleaned = clean(response.content());
 		return cleaned.equals(response.content()) ? response : new ModelResponse(cleaned, response.toolCalls());
 	}
+
+	/*
+	 * A reply that is nothing but a tool call written as text: {"name": "web_search", "arguments": {...}}, possibly in a
+	 * code fence. qwen2.5-coder:3b wrote one when it was asked for its answer with no tools offered, and the text was
+	 * returned as the answer (2026-11-29, Apollo 11, penicillin, the 2011 Cricket World Cup final). (D-79)
+	 */
+	private static final Pattern TOOL_CALL_TEXT = Pattern
+			.compile("(?s)^\\s*(?:```(?:json)?\\s*)?\\{\\s*\"name\"\\s*:\\s*\"[\\w.-]+\"\\s*,\\s*\"(?:arguments|parameters)\"\\s*:.*");
+
+	/** True when the text starts with a tool call written as JSON, which is never an answer. */
+	public static boolean isToolCallText(String text) {
+		return text != null && TOOL_CALL_TEXT.matcher(text).matches();
+	}
 }

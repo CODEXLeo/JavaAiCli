@@ -169,6 +169,54 @@ public record VersionProfile(String id, String displayName, Pattern subjectPatte
 		return versionSources.stream().anyMatch(entry -> parsed.matchesEntry(entry));
 	}
 
+	private static final java.util.Set<String> COMMUNITY_LABELS = java.util.Set.of("forum", "forums", "discuss", "discourse", "community", "answers", "help", "support",
+			"stackoverflow", "groups", "lists", "mail", "mailman", "blog-comments");
+
+	/** A host such as forums.docker.com or discuss.gradle.org: what users write, not what the product publishes. (D-78) */
+	public static boolean isCommunityHost(String url) {
+		ParsedUrl parsed = ParsedUrl.of(url);
+		if (parsed == null) {
+			return false;
+		}
+		for (String label : parsed.host().split("\\.")) {
+			if (COMMUNITY_LABELS.contains(label)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True for a page that can only be about this product: on a version source's exact host (not any subdomain of it),
+	 * on one of its docs hosts, or in a GitHub repository the profile names (owner and repository, not a whole
+	 * organisation), and never on a community host. A version written without the product's name beside it is evidence
+	 * only on such a page: "docker.com" also covers forums.docker.com, and "github.com/docker/" also covers docker/compose,
+	 * a different product with its own version (5.8.1). (D-78)
+	 */
+	public boolean isOwnReleaseSite(String url) {
+		ParsedUrl parsed = ParsedUrl.of(url);
+		if (parsed == null || !parsed.https() || isCommunityHost(url) || rejectUrlHints.stream().anyMatch(parsed.full()::contains)) {
+			return false;
+		}
+		if (docsHosts.stream().anyMatch(host -> parsed.host().equals(host.toLowerCase(Locale.ROOT)))) {
+			return true;
+		}
+		for (String entry : versionSources) {
+			String lower = entry.toLowerCase(Locale.ROOT);
+			int slash = lower.indexOf('/');
+			String domain = slash < 0 ? lower : lower.substring(0, slash);
+			String prefix = slash < 0 ? "" : lower.substring(slash);
+			if (!parsed.host().equals(domain) || !parsed.path().startsWith(prefix)) {
+				continue;
+			}
+			if (domain.equals("github.com") && prefix.replaceAll("^/|/$", "").split("/").length < 2) {
+				continue; // an organisation, not a repository
+			}
+			return true;
+		}
+		return false;
+	}
+
 	/**
 	 * True for a URL on one of this product's own hosts that is explicitly not
 	 * version evidence (an archive, API docs, Jetpack library versions on the

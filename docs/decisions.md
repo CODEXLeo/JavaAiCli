@@ -83,6 +83,8 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-75](#d-75) | 2026-11-29 | `NameMatching` · `containsName` | A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the… |
 | [D-76](#d-76) | 2026-11-29 | `AgentLoop` · `recoverRequiredResearch` | When a birth-date question ends research with no page fetched, the reference-site search and its trusted… |
 | [D-77](#d-77) | 2026-11-29 | `SearchQueryNormalizer` · `withoutOperators` | Search operators (site:, inurl:, intitle:, filetype:), URLs and domains are removed from a query before… |
+| [D-78](#d-78) | 2026-11-29 | `VersionProfile` · `isOwnReleaseSite` | The D-70 rule (a labelled or dated version without the product name beside it) applies only to a page that… |
+| [D-79](#d-79) | 2026-11-29 | `AgentLoop` · `withoutToolCallText` | A model reply that is only a tool call written as text is not an answer |
 
 ## D-01
 
@@ -776,3 +778,21 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** Search operators (site:, inurl:, intitle:, filetype:), URLs and domains are removed from a query before its words are compared with results; the search tool's birth-date filter and SearchManager's relevance filter share this one function.
 
 **What happened.** After D-76, the reference-site search "site:en.wikipedia.org Ada Lovelace born" ran, Tavily found 5 results, and the birth-date filter in the search tool dropped all of them: it required the words "site", "en" and "org" in each result. SearchManager already stripped operators; this second filter did not, so every site: search for a birth date had come back empty. The D-76 test had passed because it scripted the search tool's output and so skipped this filter.
+
+## D-78
+
+**Date:** 2026-11-29  
+**Where:** `VersionProfile` · `isOwnReleaseSite` — `src/main/java/com/java/ai/cli/version/VersionProfile.java`
+
+**Rule.** The D-70 rule (a labelled or dated version without the product name beside it) applies only to a page that can only be about the product: a version source's exact host, a docs host, or a GitHub repository the profile names, never a community host (forum, discuss, community, ...). Other rules keep the broader version-source check.
+
+**What happened.** In the second held-out run, gpt-6-luna was told "Docker 26.1.1" from a forums.docker.com thread and "Docker 5.8.1" from github.com/docker/compose/releases, both through D-70, and the final guard accepted them because it applies the same rule. The profile's "docker.com" covers every subdomain and "github.com/docker/" every repository of the organisation; that was harmless only while every rule also required the product's name beside the version.
+
+## D-79
+
+**Date:** 2026-11-29  
+**Where:** `AgentLoop` · `withoutToolCallText` — `src/main/java/com/java/ai/cli/agent/AgentLoop.java`
+
+**Rule.** A model reply that is only a tool call written as text is not an answer: the model is asked once more for plain text, and a second such reply is treated as no answer.
+
+**What happened.** In the second held-out run, qwen2.5-coder:3b answered "Who discovered penicillin?", the Apollo 11 landing date and the 2011 Cricket World Cup final with {"name": "web_search", "arguments": {...}} followed by the source list. Asked for its answer with no tools offered, it wrote a tool call; the provider parses that form only when tools are offered, so it came back as the answer.

@@ -992,9 +992,31 @@ public final class AgentLoop {
 	private ModelResponse requestModel(List<Message> messages, List<ToolDefinition> tools, ModelStreamHandler handler) {
 		// Model-specific markup is removed before any check reads the text (D-63).
 		if (handler == null) {
-			return ModelText.clean(chatModel.chat(messages, tools));
+			return withoutToolCallText(messages, tools, ModelText.clean(chatModel.chat(messages, tools)));
 		}
 		return ModelText.clean(chatModel.stream(messages, tools, new PrivacyAwareStreamHandler(handler)));
+	}
+
+	/*
+	 * Asked for an answer with no tools offered, a small model may still write a tool call as text; the provider only
+	 * parses that form when tools were offered, so it came back as the answer. Ask once more for plain text; if the reply
+	 * is a tool call again, return no text, which every caller already treats as "no answer". (D-79)
+	 */
+	private static final String PLAIN_TEXT_REQUEST = "Tools are not available now. Answer the question in plain text, using only the pages already fetched in this conversation. Do not write a tool call.";
+
+	private ModelResponse withoutToolCallText(List<Message> messages, List<ToolDefinition> tools, ModelResponse response) {
+		if (response == null || response.hasToolCalls() || !ModelText.isToolCallText(response.content())) {
+			return response;
+		}
+		AgentLog.debug("The model wrote a tool call as text where an answer was expected; asking once for plain text");
+		List<Message> retry = new java.util.ArrayList<>(messages);
+		retry.add(Message.user(PLAIN_TEXT_REQUEST));
+		ModelResponse second = ModelText.clean(chatModel.chat(retry, tools));
+		if (second != null && !second.hasToolCalls() && ModelText.isToolCallText(second.content())) {
+			AgentLog.debug("The model wrote a tool call as text again; treating the reply as no answer");
+			return new ModelResponse("");
+		}
+		return second;
 	}
 
 	private ModelResponse storeFinalResponse(ModelResponse response, List<Message> conversationHistory, ResearchFailureState researchFailureState, ModelStreamHandler handler) {
@@ -1053,7 +1075,7 @@ public final class AgentLoop {
 		}
 		String content;
 		try {
-			ModelResponse response = chatModel.chat(List.copyOf(messages), List.of());
+			ModelResponse response = withoutToolCallText(List.copyOf(messages), List.of(), chatModel.chat(List.copyOf(messages), List.of()));
 			String filtered = privacyFilter.filter(response.content());
 			if (filtered == null || filtered.isBlank()) {
 				AgentLog.debug("Final synthesis returned no text; using collected tool evidence");
