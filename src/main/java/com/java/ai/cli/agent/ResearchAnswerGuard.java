@@ -238,16 +238,21 @@ public final class ResearchAnswerGuard {
 	}
 
 	private static String sentenceContext(String content, int dateStart, int dateEnd) {
-		int start = Math.max(content.lastIndexOf('.', dateStart), Math.max(content.lastIndexOf('!', dateStart), content.lastIndexOf('?', dateStart)));
+		int start = -1;
+		for (int i = Math.min(dateStart, content.length()) - 1; i >= 0; i--) {
+			if (isSentenceEnd(content, i)) {
+				start = i;
+				break;
+			}
+		}
 		int paragraphStart = content.lastIndexOf("\n\n", dateStart);
 		start = Math.max(start, paragraphStart < 0 ? -1 : paragraphStart + 1);
 
 		int end = content.length();
-
-		for (char delimiter : new char[] { '.', '!', '?' }) {
-			int candidate = content.indexOf(delimiter, dateEnd);
-			if (candidate >= 0 && candidate < end) {
-				end = candidate;
+		for (int i = Math.max(0, dateEnd); i < content.length(); i++) {
+			if (isSentenceEnd(content, i)) {
+				end = i;
+				break;
 			}
 		}
 
@@ -257,6 +262,24 @@ public final class ResearchAnswerGuard {
 		}
 
 		return content.substring(Math.max(0, start + 1), end).trim();
+	}
+
+	/*
+	 * A period after an initial or an honorific does not end the sentence: "Born on 15th October 1931 at Rameswaram in
+	 * Tamil Nadu, Dr. Avul Pakir Jainulabdeen Abdul Kalam, ..." and "A. P. J. Abdul Kalam was born on ..." keep the name
+	 * and the date in one sentence. (D-75)
+	 */
+	private static final Pattern ABBREVIATION_BEFORE = Pattern.compile("(?i)(?:^|[^\\p{L}])(?:\\p{L}|dr|mr|mrs|ms|prof|st|sr|jr|lt|gen|col|capt|maj|rev|hon|shri|smt|sri|mt|no|vs|ft)$");
+
+	private static boolean isSentenceEnd(String content, int index) {
+		char c = content.charAt(index);
+		if (c == '!' || c == '?') {
+			return true;
+		}
+		if (c != '.') {
+			return false;
+		}
+		return !ABBREVIATION_BEFORE.matcher(content.substring(Math.max(0, index - 6), index)).find();
 	}
 
 	private static boolean subjectMatches(String question, String dateContext, String titleContext, String claimSentence) {
@@ -282,8 +305,9 @@ public final class ResearchAnswerGuard {
 			return false;
 		}
 
-		boolean allInClaim = subjectTerms.stream().allMatch(term -> hasWholeToken(dateContext, term));
-		boolean allInTitle = subjectTerms.stream().allMatch(term -> hasWholeToken(titleContext, term));
+		// "APJ" names A. P. J. Abdul Kalam and Avul Pakir Jainulabdeen Abdul Kalam (D-75).
+		boolean allInClaim = subjectTerms.stream().allMatch(term -> com.java.ai.cli.source.NameMatching.containsName(dateContext, term));
+		boolean allInTitle = subjectTerms.stream().allMatch(term -> com.java.ai.cli.source.NameMatching.containsName(titleContext, term));
 
 		return allInClaim || (labelledBirthField && allInTitle);
 	}
@@ -311,7 +335,13 @@ public final class ResearchAnswerGuard {
 		try {
 			URI uri = URI.create(Objects.requireNonNullElse(value, ""));
 
-			if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
+			/*
+			 * Trust is a property of the host, as on every other path: search engines return presidentofindia.nic.in and
+			 * presidentofindia.gov.in as http:// URLs, and requiring https blocked the Government of India's own pages for
+			 * "APJ Abdul Kalam birthday". (D-71)
+			 */
+			String scheme = uri.getScheme();
+			if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) || uri.getHost() == null) {
 				return false;
 			}
 
@@ -606,6 +636,12 @@ public final class ResearchAnswerGuard {
 			String window = text.substring(from, to);
 			String mentionContext = text.substring(Math.max(0, mention.start() - 18), Math.min(text.length(), mention.end() + 18)).toLowerCase(Locale.ROOT);
 			if (isPreviewOrEarlyAccessClause(mentionContext)) {
+				continue;
+			}
+			/* "the latest stable release of the Kotlin 2.2.x runtime" on a Gradle page is Kotlin's version. (D-74) */
+			Matcher at = Pattern.compile("(?<![\\p{L}\\p{N}.])v?" + quoted + "(?![\\p{L}\\p{N}]|\\.\\d)").matcher(text);
+			if (at.find(mention.start()) && at.start() < mention.end()
+					&& com.java.ai.cli.version.VersionOwner.belongsToAnotherName(text, at.start(), new com.java.ai.cli.version.VersionSubject(profile, profile.displayName()))) {
 				continue;
 			}
 			if (CURRENT_CLAIM.matcher(window).find() && STABLE_CLAIM.matcher(window).find()) {

@@ -139,7 +139,11 @@ public final class StructuredVersionEvidence {
 		if (news.isPresent()) {
 			return news;
 		}
-		return releaseHistory(product, url, pageText);
+		Optional<Finding> history = releaseHistory(product, url, pageText);
+		if (history.isPresent()) {
+			return history;
+		}
+		return labelledOrDatedRelease(url, pageText);
 	}
 
 	/** The highest version found across several pages, or empty. */
@@ -387,6 +391,63 @@ public final class StructuredVersionEvidence {
 			return Optional.empty();
 		}
 		return Optional.of(new Finding(max(versions), "the highest dated release in the official release history", url));
+	}
+
+	/*
+	 * A version the page itself labels as the latest or current one, or dates as released, WITHOUT the product name next to
+	 * it. On the product's own release page the product goes without saying: kubernetes.io/releases shows "1.37 Latest
+	 * Release: 1.37.2 (released: 2026-10-13)", nodejs.org "v26.13.1 Latest LTS", kotlinlang.org "2.4.21 Released: October 8,
+	 * 2026", github.com/gradle/gradle/releases "9.9.3 Latest", maven.apache.org "Apache Maven 3.10.2 is the latest release".
+	 * Every earlier rule needs "<product> <version>" and missed all of them, so the loose sentence extractor answered
+	 * instead and read the wrong numbers (Kubernetes 1.37, Maven 2.0, Node.js 8). (D-70)
+	 *
+	 * Only a three-part version (x.y.z) counts: a release line ("2.4"), a requirement ("JDK 8") or a year is never one.
+	 * Preview versions ("27.0.0-alpha", "9.9.0 RC1") and preview labels ("Latest Alpha") are skipped. The highest
+	 * candidate wins, so an example sentence naming an older release ("if the latest release is 2.4.20") cannot beat
+	 * the dated entry for 2.4.21. The page must already be an eligible official source (find() checks that first), and
+	 * this rule runs last, so it never overrides one of the rules above. News archives are skipped, as in the news rule.
+	 */
+	private static final String FULL_VERSION = "(?<![\\w.])v?(\\d+\\.\\d+\\.\\d+)(?![.\\w-])";
+	private static final String PREVIEW_WORD = "(?:alpha|beta|preview|rc\\d*|nightly|snapshot|canary|eap|early[- ]access|dev(?:elopment)?|pre-?release|release\\s+candidate|planned|upcoming|next)";
+	private static final Pattern LABEL_THEN_VERSION = Pattern.compile("(?i)\\b(?:latest|current)(?:\\s+(?:stable|lts|release|version|patch))*\\b\\s*[:\\u00b7-]?\\s*"
+			+ "((?:[\\p{L}][\\p{L}.+#-]*\\s+){0,3}?)" + FULL_VERSION);
+	private static final Pattern VERSION_THEN_LABEL = Pattern.compile("(?i)" + FULL_VERSION + "\\s+(?:is\\s+(?:the\\s+)?)?(?:latest|current)\\b(?!\\s+" + PREVIEW_WORD + "\\b)");
+	private static final Pattern VERSION_THEN_RELEASED_ON = Pattern.compile("(?i)" + FULL_VERSION + "\\s*\\(?\\s*released\\s*:?\\s*"
+			+ "(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2})");
+	private static final Pattern PREVIEW_IN_LABEL = Pattern.compile("(?i)\\b" + PREVIEW_WORD + "\\b");
+	/* "2.5.20 : Planned for March 2027", "v27.0.0 Upcoming": not released yet. */
+	private static final Pattern NOT_YET_AFTER = Pattern.compile("(?i)^\\s*[:(-]?\\s*(?:planned|upcoming|scheduled|expected|coming)\\b");
+
+	private static boolean unreleased(String text, int versionEnd) {
+		return isPreview(text, versionEnd) || NOT_YET_AFTER.matcher(text.substring(versionEnd, Math.min(text.length(), versionEnd + 30))).find();
+	}
+
+	private static Optional<Finding> labelledOrDatedRelease(String url, String pageText) {
+		/* An archive describes the past: gcc.gnu.org/news.html calls GCC 3.6.2 "the latest" in a 2004 item. */
+		if (NEWS_ARCHIVE.matcher(pageText).find()) {
+			return Optional.empty();
+		}
+		String text = body(pageText);
+		String best = null;
+		String rule = null;
+		Matcher before = LABEL_THEN_VERSION.matcher(text);
+		while (before.find()) {
+			if (!PREVIEW_IN_LABEL.matcher(before.group(1)).find() && !unreleased(text, before.end(2)) && (best == null || compareNumeric(before.group(2), best) > 0)) {
+				best = before.group(2);
+				rule = "labelled as the latest release on the official release page";
+			}
+		}
+		for (Pattern pattern : List.of(VERSION_THEN_LABEL, VERSION_THEN_RELEASED_ON)) {
+			Matcher matcher = pattern.matcher(text);
+			while (matcher.find()) {
+				if (!unreleased(text, matcher.end(1)) && (best == null || compareNumeric(matcher.group(1), best) > 0)) {
+					best = matcher.group(1);
+					rule = pattern == VERSION_THEN_LABEL ? "labelled as the latest release on the official release page"
+							: "the highest dated release on the official release page";
+				}
+			}
+		}
+		return best == null ? Optional.empty() : Optional.of(new Finding(best, rule, url));
 	}
 
 	/**

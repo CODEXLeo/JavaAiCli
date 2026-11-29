@@ -145,12 +145,13 @@ public final class Agent {
 
 	/**
 	 * Applies privacy filtering, then corrects misspelled research-intent keywords
-	 * ("latets" -> "latest"). Every research classifier downstream matches exact
+	 * ("latets" -> "latest"), then a misspelled product name in a version question
+	 * ("jva" -> "java", D-72). Every research classifier downstream matches exact
 	 * words, so an uncorrected typo silently disabled web research and let the
 	 * model answer a time-sensitive question from memory.
 	 */
 	private String normalizeUserInput(String input) {
-		return IntentTypoCorrector.correct(privacyFilter.filter(input));
+		return ProductTypoCorrector.correct(IntentTypoCorrector.correct(privacyFilter.filter(input)));
 	}
 
 	/**

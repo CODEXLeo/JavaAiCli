@@ -1,0 +1,23 @@
+{
+  "_comment": "Held-out question set: questions NOT used while fixing the application. Run once per change of the application and report the result as it is; do not tune on these. Versions confirmed from official pages on the asOf date (kotlinlang.org/docs/releases, gradle.org/releases, maven.apache.org/docs/history, nodejs.org/en/about/previous-releases, kubernetes.io/releases). Traps: Maven 4 is only a release candidate; Node.js lists an alpha above the latest LTS.",
+  "asOf": "2026-11-29",
+  "questions": [
+    { "id": "kotlin-latest", "category": "current-version", "question": "Kotlin latest version", "expected": ["(?<![\\d.])2\\.4\\.21(?![\\d.])"] },
+    { "id": "gradle-latest", "category": "current-version", "question": "What is the latest Gradle release?", "expected": ["(?<![\\d.])9\\.9\\.3(?![\\d.])"] },
+    { "id": "maven-latest", "category": "current-version", "question": "latest stable maven version", "expected": ["(?<![\\d.])3\\.10\\.2(?![\\d.])"] },
+    { "id": "node-latest", "category": "current-version", "question": "Which Node.js version should I install, the latest stable one?", "expected": ["(?<![\\d.])26\\.13\\.1(?![\\d.])", "\\bv?26\\b[^\\n]{0,40}\\bLTS\\b"] },
+    { "id": "kubernetes-latest", "category": "current-version", "question": "current kubernetes version", "expected": ["(?<![\\d.])1\\.37\\.2(?![\\d.])", "(?<![\\d.])1\\.37(?![\\d.])"] },
+    { "id": "python-phrasing", "category": "current-version", "question": "what's the newest version of python right now?", "expected": ["(?<![\\d.])3\\.15\\.2(?![\\d.])"] },
+    { "id": "java-typos", "category": "current-version", "question": "latset jva verison", "expected": ["\\b(?:JDK|Java(?: SE)?)\\s*27\\b"] },
+    { "id": "ada-lovelace", "category": "date", "question": "When was Ada Lovelace born?", "expected": ["10(?:th)?\\s+December,?\\s+1815", "December\\s+10(?:th)?,?\\s+1815"] },
+    { "id": "alan-turing", "category": "date", "question": "Alan Turing date of birth", "expected": ["23(?:rd)?\\s+June,?\\s+1912", "June\\s+23(?:rd)?,?\\s+1912"] },
+    { "id": "abdul-kalam", "category": "date", "question": "APJ Abdul Kalam birthday", "expected": ["15(?:th)?\\s+October,?\\s+1931", "October\\s+15(?:th)?,?\\s+1931"] },
+    { "id": "chandrayaan-3", "category": "date", "question": "When did Chandrayaan-3 land on the Moon?", "expected": ["23(?:rd)?\\s+August,?\\s+2023", "August\\s+23(?:rd)?,?\\s+2023"] },
+    { "id": "gitanjali", "category": "fact", "question": "Who wrote Gitanjali?", "expected": ["\\bTagore\\b"] },
+    { "id": "java-creator", "category": "fact", "question": "Who created the Java programming language?", "expected": ["\\bJames\\s+Gosling\\b"] },
+    { "id": "moon-first", "category": "fact", "question": "Who was the first person to walk on the Moon?", "expected": ["\\bNeil\\s+Armstrong\\b"] },
+    { "id": "australia-capital", "category": "fact", "question": "capital of Australia", "expected": ["\\bCanberra\\b"] },
+    { "id": "power-of-two", "category": "no-research", "question": "What is 2 to the power 10?", "expected": ["(?<!\\d)1024(?!\\d)", "(?<!\\d)1,024(?!\\d)"] },
+    { "id": "java-record", "category": "no-research", "question": "Write a Java record named Point with int x and int y", "expected": ["record\\s+Point\\s*\\(\\s*int\\s+x\\s*,\\s*int\\s+y\\s*\\)"] }
+  ]
+}

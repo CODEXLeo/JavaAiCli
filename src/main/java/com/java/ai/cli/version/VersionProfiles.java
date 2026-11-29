@@ -457,16 +457,28 @@ public final class VersionProfiles {
 	 */
 	public static boolean isSeriesPageUrl(String url, VersionSubject subject) {
 		VersionProfile.ParsedUrl parsed = VersionProfile.ParsedUrl.of(url);
-		// Registered products declare their own scoped URLs (scopedUrls); this is for the rest.
-		// ("windows-11" is a product page, not a series page, so the rule stays out of profiles.)
-		if (parsed == null || subject == null || subject.isKnown()) {
+		if (parsed == null || subject == null) {
 			return false;
 		}
-		String product = String.join("-", subject.productTokens());
+		/*
+		 * Registered products too: gradle.org/whats-new/gradle-9/ covers the Gradle 9 line only, and its sentence "Gradle 9
+		 * embeds the latest stable release of the Kotlin 2.2.x runtime" was read as Gradle 2.2. A number that is part of the
+		 * product's own name (extraSubjectWords: Windows "11", Python "3") makes the segment the product's page, not a
+		 * series page, so "windows-11" stays usable. (D-73)
+		 */
+		String product;
+		Set<String> nameNumbers;
+		if (subject.isKnown()) {
+			product = subject.profile().id();
+			nameNumbers = subject.profile().extraSubjectWords();
+		} else {
+			product = String.join("-", subject.productTokens());
+			nameNumbers = Set.of();
+		}
 		if (product.isBlank()) {
 			return false;
 		}
-		Pattern series = Pattern.compile("(?i)" + Pattern.quote(product) + "-v?\\d+(?:\\.\\d+)?");
+		Pattern series = Pattern.compile("(?i)" + Pattern.quote(product) + "-v?(\\d+)(?:\\.\\d+)?");
 		boolean afterDate = false;
 		for (String rawSegment : parsed.path().split("/")) {
 			String segment = rawSegment.replaceFirst("\\.html?$", "");
@@ -477,7 +489,8 @@ public final class VersionProfiles {
 				afterDate = true;
 				continue;
 			}
-			if (!afterDate && series.matcher(segment).matches()) {
+			Matcher seriesSegment = series.matcher(segment);
+			if (!afterDate && seriesSegment.matches() && !nameNumbers.contains(seriesSegment.group(1))) {
 				return true;
 			}
 			afterDate = false;

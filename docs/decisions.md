@@ -75,6 +75,12 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-67](#d-67) | 2026-11-28 | `LtsEvidence` · `LTS_LIST` | A sentence listing the LTS releases ("Java SE 8, 11, 17, 21, and 25 are LTS releases") states the latest LTS |
 | [D-68](#d-68) | 2026-11-28 | `ToolExecutor` · `earnsReleasePageFetch` | When the fetch budget is spent, no fetched page established the version, and a search returned the… |
 | [D-69](#d-69) | 2026-11-28 | `EvidenceAnswers` · `genericCurrentVersionResponse` | A page on the product's own site that its profile rejects as version evidence (a manual, API docs, an… |
+| [D-70](#d-70) | 2026-11-29 | `StructuredVersionEvidence` · `labelledOrDatedRelease` | On a page that is already an eligible official version source, a full x.y.z version that the page labels… |
+| [D-71](#d-71) | 2026-11-29 | `ResearchAnswerGuard` · `isTrustedBirthDateSource` | Whether a page may prove a birth date depends on its host, as on every other path |
+| [D-72](#d-72) | 2026-11-29 | `ProductTypoCorrector` · `correct` | In a current-version question that names no registered product literally, a word one edit from exactly one… |
+| [D-73](#d-73) | 2026-11-29 | `VersionProfiles` · `isSeriesPageUrl` | A path segment "<product>-<N>" marks a page about one release line for registered products too, unless N… |
+| [D-74](#d-74) | 2026-11-29 | `VersionOwner` · `belongsToAnotherName` | A version written right after another name, optionally with "language", "runtime", "plugin", "compiler",… |
+| [D-75](#d-75) | 2026-11-29 | `NameMatching` · `containsName` | A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the… |
 
 ## D-01
 
@@ -696,3 +702,57 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** A page on the product's own site that its profile rejects as version evidence (a manual, API docs, an archive) is not used for an answer built from the fetched pages.
 
 **What happened.** In the 18:22 evaluation, the only page qwen2.5-coder:3b fetched for "Emacs latest version" was the FAQ of the development manual, which calls the development build "31.1.50" the current version. The answer built from it named 31.1.50; the final check refused it, and the turn ended before the official search.
+
+## D-70
+
+**Date:** 2026-11-29  
+**Where:** `StructuredVersionEvidence` · `labelledOrDatedRelease` — `src/main/java/com/java/ai/cli/version/StructuredVersionEvidence.java`
+
+**Rule.** On a page that is already an eligible official version source, a full x.y.z version that the page labels as latest or current, or dates as released, is evidence even without the product name beside it; the highest such version wins. Two-part numbers, preview or planned versions, preview labels and news archives never count, and the rule runs after every product-named rule.
+
+**What happened.** In the 2026-11-29 held-out evaluation, Kotlin, Gradle, Maven, Node.js and Kubernetes were refused by all three models. Each official page stated the answer ("1.37 Latest Release: 1.37.2", "v26.13.1 Latest LTS", "2.4.21 Released: October 8, 2026", "9.9.3 Latest", "Apache Maven 3.10.2 is the latest release"), but every structural rule required "<product> <version>". The loose sentence extractor answered instead and read the wrong numbers (Kotlin 2.4, Maven 2.0, Node.js 8, Kubernetes 1.37); the final guard rejected all four, so the turns were refused rather than wrong.
+
+## D-71
+
+**Date:** 2026-11-29  
+**Where:** `ResearchAnswerGuard` · `isTrustedBirthDateSource` — `src/main/java/com/java/ai/cli/agent/ResearchAnswerGuard.java`
+
+**Rule.** Whether a page may prove a birth date depends on its host, as on every other path; http and https are both accepted.
+
+**What happened.** In the 2026-11-29 held-out evaluation, "APJ Abdul Kalam birthday" was refused by all three models. The search returned presidentofindia.nic.in and presidentofindia.gov.in, both trusted, as http:// URLs, and the https-only check blocked the Government of India's own pages.
+
+## D-72
+
+**Date:** 2026-11-29  
+**Where:** `ProductTypoCorrector` · `correct` — `src/main/java/com/java/ai/cli/agent/ProductTypoCorrector.java`
+
+**Rule.** In a current-version question that names no registered product literally, a word one edit from exactly one product name (two for names of nine or more letters), with the same first letter and not a protected English word, is rewritten to that name before any research, so the search queries and the relevance filter see the real name.
+
+**What happened.** In the 2026-11-29 held-out evaluation, "latset jva verison" was refused by all three models. The intent words were corrected but "jva" was not (D-59 skips names under five letters, and only ever set the subject, not the text). Every query carried "jva"; the relevance filter rejected javaalmanac.io, oracle.com and jdk.java.net for missing it and kept the homepage of JVA Consulting Engineers.
+
+## D-73
+
+**Date:** 2026-11-29  
+**Where:** `VersionProfiles` · `isSeriesPageUrl` — `src/main/java/com/java/ai/cli/version/VersionProfiles.java`
+
+**Rule.** A path segment "<product>-<N>" marks a page about one release line for registered products too, unless N is part of the product's own name (its extraSubjectWords: Windows 11, Python 3). The final guard applies the same rule through VersionProfile.isVersionScoped.
+
+**What happened.** In the second 2026-11-29 held-out run, qwen2.5-coder:3b fetched gradle.org/whats-new/gradle-9/ and the answer was "Gradle 2.2", graded wrong. The series rule skipped every registered product because "windows-11" is a product page, and Gradle's profile lists no scoped URLs.
+
+## D-74
+
+**Date:** 2026-11-29  
+**Where:** `VersionOwner` · `belongsToAnotherName` — `src/main/java/com/java/ai/cli/version/VersionOwner.java`
+
+**Rule.** A version written right after another name, optionally with "language", "runtime", "plugin", "compiler", "api", "sdk" or "version" between, belongs to that name and is not evidence for the product asked about. Both the sentence extractor and the final guard apply it.
+
+**What happened.** The page in D-73 says "Gradle 9 embeds the latest stable release of the Kotlin 2.2.x runtime and uses Kotlin language version 2.2". The product, "latest stable release" and the number were close together, so the answer builder produced Gradle 2.2 and the guard accepted it: the only wrong answer in the run.
+
+## D-75
+
+**Date:** 2026-11-29  
+**Where:** `NameMatching` · `containsName` — `src/main/java/com/java/ai/cli/source/NameMatching.java`
+
+**Rule.** A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the first letters of consecutive words ("Avul Pakir Jainulabdeen"); the search filter and the birth-date check both use it. A period after an initial or an honorific (Dr., Prof., St., ...) does not end the sentence that ties a birth date to a name.
+
+**What happened.** After D-71, "APJ Abdul Kalam birthday" was still refused by every model. The search filter dropped "A. P. J. Abdul Kalam - Wikipedia" for missing the token "apj"; the Government of India's profile spells the name out, and its sentence "Born on 15th October 1931 at Rameswaram in Tamil Nadu, Dr. Avul Pakir Jainulabdeen Abdul Kalam" was cut at "Dr.", leaving the date without the name.

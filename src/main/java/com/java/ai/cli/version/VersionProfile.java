@@ -214,7 +214,7 @@ public record VersionProfile(String id, String displayName, Pattern subjectPatte
 	 */
 	public boolean isVersionScoped(String url) {
 		String value = Objects.requireNonNullElse(url, "").trim();
-		if (VersionProfiles.isVersionScopedUrl(value)) {
+		if (VersionProfiles.isVersionScopedUrl(value) || VersionProfiles.isSeriesPageUrl(value, new VersionSubject(this, displayName))) {
 			return true;
 		}
 		String lower = value.toLowerCase(Locale.ROOT);

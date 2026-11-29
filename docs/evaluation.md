@@ -6,6 +6,22 @@ A fixed question set, asked of one or more models, with every answer graded auto
 
 2026-11-28, all 14 questions: qwen2.5-coder:3b (local), glm-5.3-flash (Ollama Cloud) and gpt-6-luna (OpenAI) each 14 of 14. The first live runs scored 8, 12 and 12; the fixes are records D-63 to D-69 in [decisions.md](decisions.md), and the before-and-after is in [interview.md](interview.md#evaluation-results-2026-11-28). The recordings are in `src/test/resources/eval-cassettes/` and CI replays them on every push.
 
+### Held-out set
+
+The 14-question set was used to find and fix failures, so a perfect score on it says little about questions the application has never seen. `src/main/resources/eval/heldout-questions.json` holds 17 questions written after those fixes and not used to make them: new products (Kotlin, Gradle, Maven, Node.js, Kubernetes, two with a preview release as a trap), new phrasing and typos, new people and events, plain facts and two questions that need no research.
+
+2026-11-29, first run: **10 of 17 for every model, 0 wrong, 7 refused**. The three models failed the same seven questions, so every miss was in the application:
+
+| Miss | Cause | Record |
+|---|---|---|
+| Kotlin, Gradle, Maven, Node.js, Kubernetes | The official pages label or date the version without the product name beside it; no structural rule read them. The fallback sentence extractor produced wrong numbers, which the final guard rejected. | D-70 |
+| APJ Abdul Kalam's birthday | The Government of India's pages came back as `http://` URLs, and the birth-date source check required https. | D-71 |
+| "latset jva verison" | The product name was not corrected, so every search query carried "jva". | D-72 |
+
+After the fixes, the five version questions replay correct from their recordings (`src/test/resources/heldout-1129/`, `Run1129HeldoutReplayTest`).
+
+Second live run, the same day: **ollama-local 14, ollama-cloud 16, openai 16 of 17**. It exposed one wrong answer, the first in any run: qwen2.5-coder:3b was told "Gradle 2.2" from gradle.org/whats-new/gradle-9/, a page about one release line whose sentence "embeds the latest stable release of the Kotlin 2.2.x runtime" names Kotlin's version (D-73, D-74). Abdul Kalam was still refused everywhere, because the name matcher could not see that "APJ" is "A. P. J." and "Avul Pakir Jainulabdeen", and the sentence splitter cut "Dr." (D-75). The remaining local miss (Python) was the small model fetching a news article instead of python.org. Because the misses are now known, this set has become a development set too, and a fresh held-out set is needed for the next unbiased score.
+
 ## Grades
 
 | Grade | Meaning |

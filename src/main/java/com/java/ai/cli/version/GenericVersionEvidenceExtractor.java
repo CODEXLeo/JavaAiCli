@@ -67,7 +67,7 @@ public final class GenericVersionEvidenceExtractor {
 				continue;
 			}
 			String version = extractExplicitVersion(clause);
-			if (version == null) {
+			if (version == null || ownedByAnotherName(question, clause, version)) {
 				continue;
 			}
 			if (stableRequested && PRE_RELEASE.matcher(clause).find()) {
@@ -79,6 +79,20 @@ public final class GenericVersionEvidenceExtractor {
 			return version;
 		}
 		return null;
+	}
+
+	/** True when every mention of the version in the clause follows another name ("Kotlin language version 2.2"). (D-74) */
+	private static boolean ownedByAnotherName(String question, String clause, String version) {
+		VersionSubject subject = VersionProfiles.detect(question);
+		Matcher at = Pattern.compile("(?<![\\p{L}\\p{N}.])v?" + Pattern.quote(version) + "(?![\\p{L}\\p{N}]|\\.\\d)").matcher(clause);
+		boolean any = false;
+		while (at.find()) {
+			any = true;
+			if (!VersionOwner.belongsToAnotherName(clause, at.start(), subject)) {
+				return false;
+			}
+		}
+		return any;
 	}
 
 	/**

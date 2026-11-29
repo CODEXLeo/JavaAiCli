@@ -1127,7 +1127,8 @@ public final class SearchManager {
 			 */
 			return containsToken(searchable, "subhas") && containsToken(searchable, "chandra") && containsToken(searchable, "bose");
 		}
-		return names.stream().allMatch(token -> containsToken(searchable, token));
+		// "APJ" names A. P. J. Abdul Kalam (D-75).
+		return names.stream().allMatch(token -> containsToken(searchable, token) || com.java.ai.cli.source.NameMatching.containsName(searchable, token));
 	}
 
 	private boolean isSocialMediaHost(String host) {
