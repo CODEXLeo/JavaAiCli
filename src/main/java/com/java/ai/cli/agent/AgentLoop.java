@@ -517,6 +517,18 @@ public final class AgentLoop {
 						return reported;
 					}
 				}
+				if (ResearchAnswerGuard.isBirthDateQuestion(researchQuestion)) {
+					/*
+					 * No result of the first search was a trusted reference (fandom.com, kiddle.co, adacore.com and medium.com
+					 * for "When was Ada Lovelace born?"), so nothing could be fetched. The reference-site search (D-23) used to
+					 * run only after a successful fetch; it is the step this case needs. (D-76)
+					 */
+					researchRecovery.recoverBirthDateEvidence(researchQuestion, conversationHistory, executedCallKeys, iteration, researchBudget, researchFailureState, researchEnforcement, turnStartIndex);
+					if (researchEnforcement.successfulFetch()) {
+						AgentLog.debug("Birth-date recovery: a reference page was fetched after the first search had none; returning to the model for synthesis");
+						return CONTINUE;
+					}
+				}
 				AgentLog.debug("Research recovery exhausted its permitted steps without a qualifying fetch");
 				return researchLimitationResponse(researchQuestion, FetchedPages.currentTurnHistory(conversationHistory, turnStartIndex), researchFailureState, researchEnforcement, handler);
 			}

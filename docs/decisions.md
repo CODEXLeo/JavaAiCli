@@ -81,6 +81,7 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 | [D-73](#d-73) | 2026-11-29 | `VersionProfiles` · `isSeriesPageUrl` | A path segment "<product>-<N>" marks a page about one release line for registered products too, unless N… |
 | [D-74](#d-74) | 2026-11-29 | `VersionOwner` · `belongsToAnotherName` | A version written right after another name, optionally with "language", "runtime", "plugin", "compiler",… |
 | [D-75](#d-75) | 2026-11-29 | `NameMatching` · `containsName` | A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the… |
+| [D-76](#d-76) | 2026-11-29 | `AgentLoop` · `recoverRequiredResearch` | When a birth-date question ends research with no page fetched, the reference-site search and its trusted… |
 
 ## D-01
 
@@ -756,3 +757,12 @@ Most records have a regression test that replays the run: the `Run*ReplayTest` c
 **Rule.** A name token of two to four letters also matches its letters written as initials ("A. P. J.") or as the first letters of consecutive words ("Avul Pakir Jainulabdeen"); the search filter and the birth-date check both use it. A period after an initial or an honorific (Dr., Prof., St., ...) does not end the sentence that ties a birth date to a name.
 
 **What happened.** After D-71, "APJ Abdul Kalam birthday" was still refused by every model. The search filter dropped "A. P. J. Abdul Kalam - Wikipedia" for missing the token "apj"; the Government of India's profile spells the name out, and its sentence "Born on 15th October 1931 at Rameswaram in Tamil Nadu, Dr. Avul Pakir Jainulabdeen Abdul Kalam" was cut at "Dr.", leaving the date without the name.
+
+## D-76
+
+**Date:** 2026-11-29  
+**Where:** `AgentLoop` · `recoverRequiredResearch` — `src/main/java/com/java/ai/cli/agent/AgentLoop.java`
+
+**Rule.** When a birth-date question ends research with no page fetched, the reference-site search and its trusted fetches (D-23) run before the turn gives up; they used to run only after a successful fetch.
+
+**What happened.** In the third 2026-11-29 held-out run, "When was Ada Lovelace born?" was refused by glm-5.3-flash and gpt-6-luna. Tavily returned fandom.com, kiddle.co, adacore.com and medium.com; the fetch of the first was blocked as untrusted, and the turn ended "no reputable source was successfully fetched" with one of its two searches unused. It had passed the run before only because that search also returned Wikipedia.
