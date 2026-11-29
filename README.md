@@ -2,7 +2,44 @@
 
 [![CI](https://github.com/CODEXLeo/JavaAiCli/actions/workflows/ci.yml/badge.svg)](https://github.com/CODEXLeo/JavaAiCli/actions/workflows/ci.yml)
 
-A standalone Java command-line AI agent. It answers questions with a local Ollama model, Ollama Cloud or OpenAI, and for current facts it searches the web, fetches pages and answers only from what those pages say. When the pages do not support an answer, it says so instead of guessing.
+**A command-line AI agent in plain Java that answers current facts only from pages it has actually read, and says "I couldn't verify" instead of guessing.**
+
+Language models state stale or invented facts with confidence: last year's version number, a wrong birth date. This agent searches the web, fetches the pages, and lets an answer through only when a fetched page states it. The check is done by the application, not by the model, so it is the same check for a 3-billion-parameter model on a laptop as for GPT: a weaker model refuses more often, but its answers are held to the same evidence.
+
+```text
+> latest kotlin version
+Kotlin 2.4.21 is the latest current release, the highest dated release on the official release page.
+Source: https://kotlinlang.org/docs/releases.html
+
+> latest maven version          (the page also lists Maven 4.0.0-rc-7, a release candidate)
+Apache Maven 3.10.2 is the latest current release, labelled as the latest release on the official release page.
+Source: https://maven.apache.org/download.cgi
+```
+
+## Why it is interesting
+
+- **The application, not the model, decides what is true.** In the first held-out run, a local `qwen2.5-coder:3b`, `glm-5.3-flash` and `gpt-6-luna` each scored exactly 10 of 17 and missed the same seven questions: the failures were in the application, not the models. The model chooses what to search for and writes the answer; the agent checks every version, date and number against the fetched pages.
+- **Private by design.** With the local model and a local SearXNG, no conversation is sent to a model provider; only search queries and page requests leave the machine.
+- **Measured, not claimed.** A graded question set runs against every model; runs are recorded and replayed offline in CI, so a change that makes an answer worse fails the build. Held-out question sets, written after the fixes and not used to make them, give the honest score.
+- **Every rule has a reason.** [docs/decisions.md](docs/decisions.md) records each rule added because of a real failure (79 so far), with the run that exposed it, and many have a regression test built from that run.
+- **No framework.** The agent loop, tool calling, search adapters (Tavily, Brave, Google, Bing, DuckDuckGo, SearXNG) and the providers (Ollama, Ollama Cloud, OpenAI) are plain Java 25, with package layering enforced by a test.
+
+## Results
+
+Live runs on 2026-11-28 and 2026-11-29, graded automatically. *Refused* means the agent said it could not verify the answer: the safe failure.
+
+| Question set | qwen2.5-coder:3b (local) | glm-5.3-flash (Ollama Cloud) | gpt-6-luna (OpenAI) |
+|---|---|---|---|
+| Development set, 14 questions (used for fixing) | 14 correct | 14 correct | 14 correct |
+| Second held-out set, 17 questions, one run | 10 correct, 4 refused, 3 wrong | 15 correct, 2 refused, 0 wrong | 15 correct, 0 refused, 2 wrong |
+
+The five wrong answers in the held-out run were investigated and fixed (D-78, D-79). Two were Docker versions read from a forum post and from a different Docker project; three were the small model replying with a tool call instead of an answer. Re-run after the fixes on the two models that had got them wrong, the same five questions gave 0 wrong answers (3 correct and 2 refused on each). The full history, including the first held-out score of 10 of 17 for every model, is in [docs/evaluation.md](docs/evaluation.md).
+
+## Limits
+
+- The strict checks cover current versions, birth and event dates, and recent results. Other questions get web research and a looser grounding check, like any search-grounded assistant.
+- The checks are hand-written rules over page text. Where no rule fits a page, the agent refuses rather than guesses, but a missing or too-broad rule can still let a wrong answer through; the held-out runs exist to find those.
+- For package versions, a registry API (Maven Central, npm, PyPI) is more reliable than reading web pages. This project is about verifying answers from the open web.
 
 ## Requirements
 
