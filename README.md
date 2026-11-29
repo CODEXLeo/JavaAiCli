@@ -109,3 +109,7 @@ src/main/java/com/java/ai/cli/
   model/  config/  security/  json/  exception/   core types
 src/main/resources/   application.properties, version-profiles.json, trusted-sources.json, eval/questions.json, prompts/
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
