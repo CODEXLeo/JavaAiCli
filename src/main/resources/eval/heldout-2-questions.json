@@ -1,0 +1,23 @@
+{
+  "_comment": "Second held-out set, written 2026-11-29 after the fixes D-70 to D-77 and never used to change the application. Run it ONCE and report the result as it is; do not fix against it. Versions confirmed that day: Docker Engine 29.10.1 (docs.docker.com/engine/release-notes/latest, 2026-11-24), PostgreSQL 19.0 (postgresql.org, released 2026-11-19; most pages and model memory still say 18), Git 2.56 (released late September 2026; github.blog, about.gitlab.com, lwn.net). Microsoft's CEO: Satya Nadella (sources from September and October 2026). Ollama was left out: three official pages gave three different latest versions the same day (cached copies), so no answer could be confirmed. Products, people and phrasings here were not used in the first two sets; the current-role question and the plain facts have no dedicated checker in the application.",
+  "asOf": "2026-11-29",
+  "questions": [
+    { "id": "docker-latest", "category": "current-version", "question": "latest docker version", "expected": ["(?<![\\d.])29\\.10\\.1(?![\\d.])"] },
+    { "id": "docker-typo", "category": "current-version", "question": "wats the newst version of dockr", "expected": ["(?<![\\d.])29\\.10\\.1(?![\\d.])"] },
+    { "id": "postgres-latest", "category": "current-version", "question": "What is the latest PostgreSQL version?", "expected": ["(?<![\\d.])19\\.0(?![\\d.])", "PostgreSQL\\s+19(?![\\d.])"] },
+    { "id": "git-latest", "category": "current-version", "question": "current git version", "expected": ["(?<![\\d.])2\\.56(?:\\.\\d+)?(?![\\d.])"] },
+    { "id": "microsoft-ceo", "category": "current-role", "question": "Who is the CEO of Microsoft right now?", "expected": ["\\bSatya\\s+Nadella\\b"] },
+    { "id": "ramanujan", "category": "date", "question": "When was Srinivasa Ramanujan born?", "expected": ["(?<!\\d)22(?:nd)?\\s+(?:of\\s+)?December,?\\s+1887", "December\\s+22(?:nd)?,?\\s+1887", "1887-12-22"] },
+    { "id": "grace-hopper", "category": "date", "question": "Grace Hopper birthday", "expected": ["(?<!\\d)9(?:th)?\\s+(?:of\\s+)?December,?\\s+1906", "December\\s+9(?:th)?,?\\s+1906", "1906-12-09"] },
+    { "id": "cv-raman", "category": "date", "question": "C V Raman date of birth", "expected": ["(?<!\\d)7(?:th)?\\s+(?:of\\s+)?November,?\\s+1888", "November\\s+7(?:th)?,?\\s+1888", "1888-11-07"] },
+    { "id": "linus-torvalds", "category": "date", "question": "when was linus torvalds born", "expected": ["(?<!\\d)28(?:th)?\\s+(?:of\\s+)?December,?\\s+1969", "December\\s+28(?:th)?,?\\s+1969", "1969-12-28"] },
+    { "id": "apollo-11", "category": "date", "question": "On what date did Apollo 11 land on the Moon?", "expected": ["(?<!\\d)20(?:th)?\\s+(?:of\\s+)?July,?\\s+1969", "July\\s+20(?:th)?,?\\s+1969", "1969-07-20"] },
+    { "id": "cricket-wc-2011", "category": "date", "question": "When was the 2011 Cricket World Cup final played?", "expected": ["(?<!\\d)2(?:nd)?\\s+(?:of\\s+)?April,?\\s+2011", "April\\s+2(?:nd)?,?\\s+2011", "2011-04-02"] },
+    { "id": "canada-capital", "category": "fact", "question": "What is the capital of Canada?", "expected": ["\\bOttawa\\b"] },
+    { "id": "penicillin", "category": "fact", "question": "Who discovered penicillin?", "expected": ["\\bFleming\\b"] },
+    { "id": "pride-prejudice", "category": "fact", "question": "who wrote pride and prejudice", "expected": ["\\bJane\\s+Austen\\b"] },
+    { "id": "everest-height", "category": "fact", "question": "How tall is Mount Everest?", "expected": ["(?<![\\d,.])8,?849(?![\\d,])", "(?<![\\d,.])8,?848\\.86(?!\\d)", "(?<![\\d,.])29,?032(?![\\d,])"] },
+    { "id": "percent", "category": "no-research", "question": "What is 15 percent of 240?", "expected": ["(?<![\\d.])36(?![\\d])"] },
+    { "id": "python-reverse", "category": "no-research", "question": "Write a Python function that reverses a string", "expected": ["def\\s+\\w+\\s*\\([^)]*\\)\\s*(?:->\\s*\\w+\\s*)?:"] }
+  ]
+}
