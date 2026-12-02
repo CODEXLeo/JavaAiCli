@@ -10,6 +10,7 @@ import com.java.ai.cli.tool.AgentContext;
 import com.java.ai.cli.agent.SystemPromptManager;
 import com.java.ai.cli.config.AgentConfig;
 import com.java.ai.cli.config.Configuration;
+import com.java.ai.cli.console.PlainTextStreamHandler;
 import com.java.ai.cli.model.ChatModel;
 import com.java.ai.cli.model.ModelInfo;
 import com.java.ai.cli.model.ModelStreamHandler;
@@ -293,7 +294,12 @@ public final class AiAgent {
 				}
 			};
 
-			agent.chatStreaming(input, consoleHandler);
+			// Models write formulas as LaTeX (\times, \[ ... \]), which a terminal shows raw. Convert it
+			// for display only; symbols such as × and ³ only when the console really prints UTF-8.
+			PlainTextStreamHandler displayHandler = new PlainTextStreamHandler(consoleHandler,
+					java.nio.charset.StandardCharsets.UTF_8.equals(System.out.charset()));
+			agent.chatStreaming(input, displayHandler);
+			displayHandler.flush();
 
 			System.out.println();
 			System.out.println();
