@@ -51,6 +51,13 @@ class TerminalTextTest {
 	}
 
 	@Test
+	void boxedAnswerFromTheProfitAnswerKeepsOnlyTheValue() {
+		// qwen2.5-coder:3b, cost price question, 2026-12-05
+		assertEquals("The value of x is 12.", TerminalText.toPlainText("The value of x is \\boxed{12}.", true));
+		assertEquals("1/2", TerminalText.toPlainText("\\boxed{\\frac{1}{2}}", true));
+	}
+
+	@Test
 	void ordinaryTextIsUnchanged() {
 		String text = "Copy C:\\Users\\swata\\.env, it costs $5, and Java 25 is current.";
 		assertEquals(text, TerminalText.toPlainText(text, true));

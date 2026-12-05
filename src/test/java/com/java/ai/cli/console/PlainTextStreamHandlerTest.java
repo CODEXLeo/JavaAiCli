@@ -50,6 +50,52 @@ class PlainTextStreamHandlerTest {
 		}
 	}
 
+	/** Part of qwen2.5-coder:3b's answer to the cost price question (2026-12-05): display math on its own lines. */
+	private static final String PROFIT_ANSWER = """
+			2. **Relationship Between CP and SP:**
+			   - According to the problem, the cost price of 15 articles is equal to the selling price of x articles.
+			   \\[
+			   15 \\cdot CP = x \\cdot SP
+			   \\]
+
+			3. **Profit Percentage:**
+			   - The profit is 25%.
+			```python
+			def cost(sp):
+			    return sp / 1.25
+
+
+			print(cost(15))
+			```
+			The value of x is \\boxed{12}.
+			""";
+
+	/** One blank line where the delimiters stood, indentation of real text kept, code untouched. */
+	private static final String PROFIT_ANSWER_ON_SCREEN = """
+			2. **Relationship Between CP and SP:**
+			   - According to the problem, the cost price of 15 articles is equal to the selling price of x articles.
+
+			15 · CP = x · SP
+
+			3. **Profit Percentage:**
+			   - The profit is 25%.
+			```python
+			def cost(sp):
+			    return sp / 1.25
+
+
+			print(cost(15))
+			```
+			The value of x is 12.
+			""";
+
+	@Test
+	void displayMathOnItsOwnLinesLeavesOneBlankLineWhereverTheStreamIsCut() {
+		for (int pieceLength = 1; pieceLength <= 12; pieceLength++) {
+			assertEquals(PROFIT_ANSWER_ON_SCREEN, stream(PROFIT_ANSWER, pieceLength, true), "piece length " + pieceLength);
+		}
+	}
+
 	@Test
 	void aCommandSplitAcrossPiecesIsStillConverted() {
 		assertEquals("5 × 5 = 25", stream(List.of("5 \\ti", "mes 5 = 25"), true));

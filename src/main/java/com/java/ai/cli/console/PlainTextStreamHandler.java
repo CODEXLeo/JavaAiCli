@@ -25,6 +25,10 @@ public final class PlainTextStreamHandler implements ModelStreamHandler {
 	private boolean inInlineCode;
 	/** The last character already passed on: context for the next conversion, never re-sent. */
 	private char previous = '\n';
+	/** Line breaks just printed in a row, across pieces: prose gets at most two (one blank line). */
+	private int lineBreaksInARow = 1;
+	/** Spaces after a line break, held until it is known whether the line has any text. */
+	private final StringBuilder indent = new StringBuilder();
 
 	public PlainTextStreamHandler(ModelStreamHandler delegate, boolean unicode) {
 		this.delegate = Objects.requireNonNull(delegate, "delegate must not be null");
@@ -130,24 +134,24 @@ public final class PlainTextStreamHandler implements ModelStreamHandler {
 			boolean fence = text.startsWith("```", i);
 			char c = text.charAt(i);
 			if (fence || (!inFence && c == '`')) {
-				out.append(plain(prose, firstProse ? before : '\n'));
+				writeProse(out, plain(prose, firstProse ? before : '\n'));
 				firstProse = false;
 				if (fence) {
 					inFence = !inFence;
 					inInlineCode = false;
-					out.append("```");
+					writeCode(out, "```");
 					i += 3;
 				} else {
 					inInlineCode = !inInlineCode;
-					out.append(c);
+					writeCode(out, String.valueOf(c));
 					i++;
 				}
 				continue;
 			}
 			if (inFence || inInlineCode) {
-				out.append(plain(prose, firstProse ? before : '\n'));
+				writeProse(out, plain(prose, firstProse ? before : '\n'));
 				firstProse = false;
-				out.append(c);
+				writeCode(out, String.valueOf(c));
 				if (c == '\n') {
 					inInlineCode = false; // inline code never spans lines
 				}
@@ -156,8 +160,43 @@ public final class PlainTextStreamHandler implements ModelStreamHandler {
 			}
 			i++;
 		}
-		out.append(plain(prose, firstProse ? before : '\n'));
+		writeProse(out, plain(prose, firstProse ? before : '\n'));
 		return out.toString();
+	}
+
+	/**
+	 * Writes converted prose, allowing at most one blank line in a row. Removing a display
+	 * delimiter that stood on its own line ("\\]") leaves extra line breaks; a line holding only
+	 * spaces counts as blank, while the indentation of a line with text is kept.
+	 */
+	private void writeProse(StringBuilder out, String text) {
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (c == '\n') {
+				indent.setLength(0); // the line had no text
+				if (lineBreaksInARow < 2) {
+					out.append(c);
+				}
+				lineBreaksInARow++;
+			} else if ((c == ' ' || c == '\t') && lineBreaksInARow > 0) {
+				indent.append(c);
+			} else {
+				out.append(indent);
+				indent.setLength(0);
+				out.append(c);
+				lineBreaksInARow = 0;
+			}
+		}
+	}
+
+	/** Writes code exactly as it is; it only updates the line-break count that prose continues from. */
+	private void writeCode(StringBuilder out, String code) {
+		out.append(indent);
+		indent.setLength(0);
+		out.append(code);
+		for (int i = 0; i < code.length(); i++) {
+			lineBreaksInARow = code.charAt(i) == '\n' ? lineBreaksInARow + 1 : 0;
+		}
 	}
 
 	/** Converts and clears the collected prose, using {@code context} only to look at, not to print. */

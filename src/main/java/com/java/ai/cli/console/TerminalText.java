@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 public final class TerminalText {
 
 	private static final Pattern DISPLAY_DELIMITERS = Pattern.compile("\\s*\\\\[\\[\\]()]\\s*|\\s*\\$\\$\\s*");
-	private static final Pattern TEXT_COMMAND = Pattern.compile("\\\\(?:text|mathrm|textrm|textbf|mathbf|mathit|operatorname)\\{([^{}]*)}");
+	private static final Pattern TEXT_COMMAND = Pattern.compile("\\\\(?:text|mathrm|textrm|textbf|mathbf|mathit|operatorname|boxed)\\{([^{}]*)}");
 	private static final Pattern FRACTION = Pattern.compile("\\\\[dt]?frac\\{([^{}]*)}\\{([^{}]*)}");
 	private static final Pattern SQUARE_ROOT = Pattern.compile("\\\\sqrt\\{([^{}]*)}");
 	private static final Pattern SUPERSCRIPT = Pattern.compile("\\^(?:\\{([^{}]*)}|(\\d+))");
@@ -68,9 +68,14 @@ public final class TerminalText {
 			return text;
 		}
 		String result = removeDelimiters(text);
-		result = replaceUntilStable(TEXT_COMMAND, result, match -> match.group(1));
-		result = replaceUntilStable(FRACTION, result, match -> operand(match.group(1)) + "/" + operand(match.group(2)));
-		result = replaceUntilStable(SQUARE_ROOT, result, match -> (unicode ? "√" : "sqrt") + "(" + match.group(1) + ")");
+		// Commands with arguments resolve from the inside out, so \boxed{\frac{1}{2}} needs repeated passes.
+		String before;
+		do {
+			before = result;
+			result = replaceUntilStable(TEXT_COMMAND, result, match -> match.group(1));
+			result = replaceUntilStable(FRACTION, result, match -> operand(match.group(1)) + "/" + operand(match.group(2)));
+			result = replaceUntilStable(SQUARE_ROOT, result, match -> (unicode ? "√" : "sqrt") + "(" + match.group(1) + ")");
+		} while (!result.equals(before));
 		result = SIZING.matcher(result).replaceAll("");
 		result = SPACING.matcher(result).replaceAll(" ");
 		result = SYMBOL_COMMAND.matcher(result).replaceAll(match -> Matcher.quoteReplacement(SYMBOLS.get(match.group(1))[unicode ? 0 : 1]));
